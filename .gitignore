@@ -1,0 +1,23 @@
+# Compilation
+build/
+toolchain/
+__pycache__/
+*.wav
+
+# Firmwares Akai : contenu © inMusic, jamais publiés ici (voir firmware/README.md)
+*.img
+*.ext4
+
+# Données personnelles : morceaux, images de travail
+Projets/
+ressources/
+maquettes/
+*.mpcseq
+*.bak
+
+# Clés
+*.pem
+*ed25519*
+authorized_keys*
+
+.DS_Store

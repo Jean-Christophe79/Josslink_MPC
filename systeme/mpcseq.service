@@ -1,0 +1,19 @@
+# Dual boot JossLink / logiciel Akai, installé dans le /etc de la partition système (lu dès le démarrage).
+# Au démarrage : MPCSeq affiche « Démarrer sur… » (MPCSeq par défaut au bout de 6 s, ou le logiciel Akai).
+# Filet de sécurité : si MPCSeq ne démarre pas, plante, ou si on choisit Akai, le logiciel Akai démarre.
+[Unit]
+Description=JossLink (dual boot avec le logiciel Akai)
+RequiresMountsFor=/data
+After=az01-network-midi.service az01-script-runner.service az01-usbsata-fixer.service touch-fw-update.service xmos-update.service sound.target
+
+[Service]
+Type=simple
+WorkingDirectory=/data/mpcseq
+ExecStartPre=/bin/touch /run/mpcseq-actif
+ExecStart=/bin/sh -c 'exec /data/mpcseq/mpcseq --demarrage > /data/mpcseq/log.txt 2>&1'
+# Arrêt voulu (extinction, mise à jour) = sortie normale : rien. Tout le reste : le logiciel Akai démarre.
+ExecStopPost=/bin/sh -c 'if [ "$EXIT_CODE" = exited ] && [ "$EXIT_STATUS" = 0 ]; then exit 0; fi; rm -f /run/mpcseq-actif; systemctl start --no-block acvs.service'
+TimeoutStopSec=5
+
+[Install]
+WantedBy=multi-user.target

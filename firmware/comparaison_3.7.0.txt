@@ -1,0 +1,15 @@
+A : 11380 entrées, B : 11381 entrées
+
+== Ajoutés (3) ==
+  + /etc/force_cursor.conf  [file 755 0:0 19 o]
+  + /etc/systemd/system/multi-user.target.wants/sshd.service  [lnk 777 0:0 36 o] -> /usr/lib/systemd/system/sshd.service
+  + /usr/lib/libforce_cursor.so  [file 755 0:0 86788 o]
+
+== Supprimés (2) ==
+  - /etc/ssh/sshd_config.d  [dir]
+  - /etc/ssh/sshd_config.d/10-az0x.conf  [file]
+
+== Modifiés (3) ==
+  * /etc/shadow  (droits: 0o400 -> 0o600; taille: 609 -> 587; contenu modifié)
+  * /etc/ssh/sshd_config  (taille: 3217 -> 3201; contenu modifié)
+  * /usr/lib/systemd/system/acvs.service  (taille: 305 -> 356; contenu modifié)
