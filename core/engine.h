@@ -112,6 +112,9 @@ public:
     void stopPreview();
     bool previewing() const { return prevActive; }
     double previewPos() const { return prevPos; }
+    // Batterie à part, pendant la création d'un DrumSet : elle s'ajoute au son, le morceau n'est pas touché.
+    // À changer sous le verrou ; nulle le reste du temps.
+    std::unique_ptr<DrumKit> setKit;
 
 private:
     struct Active { int pitch; int64_t off; };

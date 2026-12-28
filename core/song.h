@@ -105,6 +105,7 @@ struct Song {
     // Samples choisis sur la MPC : ils passent avant ceux du fichier JossLink quand il est relu.
     // Clé : la ligne JossLink, ou 100 + pad pour un pad sans ligne. Chemin vide : son d'origine.
     std::map<int, std::string> jossOwn;
+    std::string jossSet;       // DrumSet du fichier JossLink (« MonSet - PAD05_Clap ») ; vide : aucun
     int ownKey(int pad) const { return pad >= 0 && pad < JOSS_PADS && jossRow[pad] >= 0 ? jossRow[pad] : 100 + pad; }
     Song() { for (int& r : jossRow) r = -1; clearFollow(); }
     int beatTicks() const { return sigDen == 8 ? PPQ / 2 : PPQ; }

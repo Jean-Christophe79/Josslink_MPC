@@ -36,6 +36,7 @@ void App::setCurrent(const std::string& name) {
 }
 
 void App::saveNow() {
+    if (dsDirty) dsFlush();
     if (projectName.empty()) return;
     std::string text;
     {
@@ -68,7 +69,7 @@ void App::updateProjects() {
 // Remet des pistes neuves (instruments par défaut). Les clips du morceau de démo restent : à vider ou recharger.
 // Coupe le lien avec un morceau JossLink (et, sauf keepAudio, la piste audio et les scènes en plus).
 void App::unlinkJoss(Song& s, bool all) {
-    s.joss.clear(); s.jossHash = 0; s.jossRows = 18; s.jossBanks = false; s.jossFollow = false; s.jossOwn.clear();
+    s.joss.clear(); s.jossHash = 0; s.jossRows = 18; s.jossBanks = false; s.jossFollow = false; s.jossOwn.clear(); s.jossSet.clear();
     for (int& r : s.jossRow) r = -1;
     if (!all) return;
     s.audio.clear(); s.audioDb = 0; s.audioMute = false;
@@ -261,7 +262,7 @@ std::string App::undoShow(const UndoState& from, const UndoState& to) {
     if (n > 1) return " : " + std::to_string(n) + " sons";
     int t = first / DrumKit::PADS, p = first % DrumKit::PADS;
     selSound[t] = p; padBank[t] = p / DrumKit::BANK;
-    if (view == V_SMP) { selTrack = smpTrack = t; smpPad = p; smpInfo.clear(); }
+    if (view == V_SMP && !smpSet) { selTrack = smpTrack = t; smpPad = p; smpInfo.clear(); }
     if (t == selTrack) padFlash[p % DrumKit::BANK] = 1.f;
     if (!eng.isPlaying()) { eng.stopPreview(); eng.liveNoteOn(t, p, 110); }
     auto* dk = dynamic_cast<const DrumKit*>(track(t).inst.get());

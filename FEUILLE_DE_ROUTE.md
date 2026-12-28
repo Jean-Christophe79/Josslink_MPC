@@ -552,3 +552,16 @@ Règle : chaque modification est proposée avec une maquette (`maquettes/`), pui
 ## Note de concert par morceau (28 déc. 2026)
 - Écran concert, sous le mode : cadre doré avec la note du morceau (« Morceau en E, penser au kazoo ») ; toucher pour l'écrire, texte vide = effacée. 80 caractères environ. Pas pendant qu'un arrangement joue.
 - `Song::memo`, ligne `memo …` du projet (absente si vide) ; hors UNDO. Clavier : virgule à la place de _, et avec Maj + / # ! ? La liste passe de 14 à 12 lignes visibles.
+
+## DrumSet : une batterie dans un .zip (28 déc. 2026)
+- AblejossLink, « Importer un DrumSet… » (`DrumSet.java`, `PrepDrumSet.java`) : sons `PAD1_Nom.wav` à `PAD32_…`, correspondance ancien instrument → pad pour toute la setlist, morceaux cochés seulement, sauvegarde avant.
+- Le pad voyage dans le nom du son (« MonSet - PAD05_Clap.flac »), donc rien de nouveau dans le format des morceaux. `drumSetPad()` (`sample.cpp`) le lit ; à garder d'accord avec `DrumSet.java`.
+- MPC : un son de DrumSet va sur son pad, joué ou non. À l'arrivée d'un nouveau DrumSet (`Song::jossSet`), les samples et réglages de pads mis à la main sont remis à zéro (copie du projet dans `Sauvegardes`, « avant DrumSet ») et les volumes de la setlist repartent des morceaux (`set …` dans le fichier `.niveaux`).
+
+## Créer un DrumSet sur la MPC (28 déc. 2026)
+- MENU → Samples → « Créer un DrumSet » (`app_dset.cpp`) : 32 pads (banques A et B), vides ou remplis avec la batterie du morceau ouvert. Un fichier par set, `/data/mpcseq/DrumSets/<Nom>.zip`, enregistré tout seul après chaque changement et en quittant l'écran.
+- `drumset.cpp` : .zip sans compression, sons `PAD5_Nom.wav` en 24 bits ; à garder d'accord avec `DrumSet.java`. Un .zip fait ailleurs (compressé, MP3) n'est pas ouvert, pour ne rien en perdre.
+- Depuis un morceau (`fromSong`) : un sample sans réglage est copié tel quel ; un pad réglé, saturé ou un son d'origine est calculé comme on l'entend. Niveaux des pads compris. Les sons d'origine ne sont pris que s'ils sont joués dans un clip, ou si la batterie n'a aucun sample. Drum Buss non compris.
+- Choix des sons : l'écran des samples (`smpSet`). Pendant ce temps les pads jouent le set (`Engine::setKit`) ; ni pads ni potards ne touchent au morceau. UNDO agit sur le set.
+- « Mettre dans ce morceau… » (projets de la MPC seulement) : sons copiés dans `Samples/DrumSets/<Nom>/`, jamais remplacés ; une étape d'UNDO. Un morceau JossLink passe par AblejossLink.
+- AblejossLink, « Importer un DrumSet… » → « Un DrumSet créé sur la MPC… » : lit la liste et le fichier par SSH, puis comme un .zip de l'ordinateur. « Sauvegarder l'appareil » emporte `DrumSets`.

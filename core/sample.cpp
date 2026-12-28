@@ -31,14 +31,20 @@ SamplePtr loadWav(const std::string& path) {
     d.resize((size_t)size);
     size_t got = std::fread(d.data(), 1, d.size(), f);
     std::fclose(f);
-    if (got != d.size() || std::memcmp(d.data(), "RIFF", 4) || std::memcmp(d.data() + 8, "WAVE", 4)) return nullptr;
+    if (got != d.size()) return nullptr;
+    SamplePtr s = parseWav(d.data(), d.size());
+    if (s) { s->path = path; s->name = baseName(path); }
+    return s;
+}
 
+SamplePtr parseWav(const uint8_t* d, size_t size) {
+    if (size < 44 || std::memcmp(d, "RIFF", 4) || std::memcmp(d + 8, "WAVE", 4)) return nullptr;
     int fmt = 0, ch = 0, bits = 0; uint32_t rate = 0;
     const uint8_t* data = nullptr; size_t dataLen = 0;
-    for (size_t off = 12; off + 8 <= d.size();) {
+    for (size_t off = 12; off + 8 <= size;) {
         uint32_t len = rd32(&d[off + 4]);
         const uint8_t* body = &d[off + 8];
-        size_t avail = d.size() - off - 8;
+        size_t avail = size - off - 8;
         if (!std::memcmp(&d[off], "fmt ", 4) && len >= 16) {
             fmt = rd16(body); ch = rd16(body + 2); rate = rd32(body + 4); bits = rd16(body + 14);
             if (fmt == 0xFFFE && len >= 26) fmt = rd16(body + 24);  // WAVE_FORMAT_EXTENSIBLE
@@ -53,7 +59,7 @@ SamplePtr loadWav(const std::string& path) {
     int bps = bits / 8;
     size_t frames = dataLen / (bps * ch);
     auto s = std::make_shared<Sample>();
-    s->path = path; s->name = baseName(path); s->sr = (float)rate;
+    s->sr = (float)rate;
     s->L.resize(frames); s->R.resize(frames);
     auto sampleAt = [&](const uint8_t* p) -> float {
         switch (bits) {
@@ -320,9 +326,23 @@ void setSongTitles(const std::vector<std::string>& titles) {
     for (std::string t : titles) { bareSong(t); songTitles.insert(t); }
 }
 
+int drumSetPad(const std::string& path, std::string* set, std::string* title) {
+    std::string n = baseName(path);
+    size_t i = n.rfind(" - PAD");
+    if (i == std::string::npos || i == 0 || i + 9 >= n.size() || n[i + 8] != '_') return -1;
+    if (!std::isdigit((unsigned char)n[i + 6]) || !std::isdigit((unsigned char)n[i + 7])) return -1;
+    int pad = (n[i + 6] - '0') * 10 + n[i + 7] - '0';
+    if (pad < 1 || pad > 32) return -1;
+    if (set) *set = n.substr(0, i);
+    if (title) *title = n.substr(i + 9);
+    return pad - 1;
+}
+
 std::string soundTitle(const std::string& path) {
     std::string n = baseName(path);
     if (path.find("/JossLink/Sons/") == std::string::npos) return n;
+    std::string t;
+    if (drumSetPad(path, nullptr, &t) >= 0) return t;
     std::lock_guard<std::mutex> lk(titlesMtx);
     for (size_t i = n.find(" - "); i != std::string::npos; i = n.find(" - ", i + 1)) {
         std::string pre = n.substr(0, i);   // un sample peut lui-même s'appeler « Kick - doux » : seul un morceau s'enlève

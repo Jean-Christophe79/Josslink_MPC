@@ -6,6 +6,7 @@
 #include "canvas.h"
 #include "library.h"
 #include "project.h"
+#include "drumset.h"
 #include "engine.h"
 #include "catalog.h"
 #include "midi.h"
@@ -79,7 +80,7 @@ public:
     PasteMode pasteMode = P_NONE;
     int pasteView = -1;
     bool copyLit() const { return pasteMode != P_NONE; }
-    int currentBank() const { return padBank[selTrack]; }
+    int currentBank() const { return dsetMode() ? dsSel / DrumKit::BANK : padBank[selTrack]; }
 
     // MIDI (à appeler depuis le fil de l'interface). Port = index dans la liste donnée à setMidiPorts ;
     // le même index sert aux messages reçus (midiIn) et envoyés (Engine::popMidiOut).
@@ -120,7 +121,7 @@ public:
 private:
     Engine& eng;
     Canvas cv;
-    enum { V_SESSION = 0, V_ARR = 1, V_SAMPLER = 2, V_MIDI = 3, V_EDIT = 4, V_INST = 5, V_PROJ = 6, V_MENU = 7, V_MASTER = 8, V_OUTS = 9, V_KIT = 10, V_SMP = 11 };
+    enum { V_SESSION = 0, V_ARR = 1, V_SAMPLER = 2, V_MIDI = 3, V_EDIT = 4, V_INST = 5, V_PROJ = 6, V_MENU = 7, V_MASTER = 8, V_OUTS = 9, V_KIT = 10, V_SMP = 11, V_DSET = 12 };
     int view = V_SESSION;      // V_EDIT = séquenceur d'un clip, V_INST = réglages d'un instrument
     int selTrack = 0, selScene = 0;
     bool recording = false;
@@ -513,6 +514,36 @@ private:
     Box instPad(int i) const;                   // réglages Drums et Percus : les 16 pads de la banque
     void putSample(int t, int pad, SamplePtr s);
     void openSamples(int t, int pad);
+    void smpOpen();
+    // Créer un DrumSet (app_dset.cpp). smpSet : l'écran des samples choisit pour le set, pas pour le morceau.
+    bool smpSet = false;
+    std::string dsName;                         // nom du set = nom du fichier
+    dset::Pads dsPads;
+    std::vector<dset::Pads> dsUndo, dsRedo;
+    int dsSel = 0, dsMove = -1;                 // pad choisi (0..31) ; pad à déplacer
+    bool dsDirty = false; float dsSaveAt = 0.f;
+    bool dsetMode() const { return smpSet && (view == V_DSET || view == V_SMP); }
+    static std::string dsPadName(int p);
+    std::string dsPath(const std::string& name) const;
+    void openDrumSets();                        // liste : nouveau, ou un set déjà là
+    void openDrumSet(const std::string& name);
+    void showDrumSet(const std::string& name, dset::Pads p);
+    void openSetSamples();                      // choisir le son du pad du set
+    void dsLoadKit();
+    void dsPlay(int pad, int vel);
+    void dsPadDown(int pad, int vel);
+    void dsSelect(int p);
+    void dsChange(const dset::Pads& now);       // une étape d'annulation, puis enregistrement
+    void dsPut(int pad, SamplePtr s);
+    void dsUndoStep(bool forward);
+    bool dsFlush();                             // écrit le .zip s'il a changé
+    void dsToSong();
+    void updateDrumSet();
+    void touchDrumSet(int x, int y);
+    void drawDrumSet();
+    SamplePtr smpCurrent() const;               // le son du pad en cours (morceau ou set)
+    std::string smpCurrentName() const;
+    void smpPlayPad();
     void smpScanPlaces();
     void smpScan();
     void smpGoPlace(const SmpPlace& p);
@@ -526,6 +557,7 @@ private:
     void drawKit();
     // Setlist de morceaux JossLink : chaque instrument au même pad et au même niveau dans tous les morceaux.
     bool slPads = false;                     // pads communs calculés pour la setlist en cours
+    std::string slSet;                       // DrumSet de la setlist (vide : aucun)
     int slRow[JOSS_PADS];                    // pad → ligne JossLink commune
     int slLevel[32];                         // ligne → niveau commun (dB), 1000 : pas encore connu
     std::string slLevelsFor;                 // projet ouvert dont les niveaux suivent la setlist

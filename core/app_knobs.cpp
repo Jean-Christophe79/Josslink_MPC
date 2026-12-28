@@ -78,6 +78,7 @@ int App::groupFirstPage(int g) const {
 bool App::knobsVisible() const {
     if (booting()) return false;
     if (view == V_SESSION || view == V_EDIT || view == V_INST || view == V_MASTER) return true;
+    if (dsetMode()) return false;
     return time < knobShowUntil;
 }
 
@@ -89,6 +90,7 @@ Box App::knobCell(int k) const {
 void App::knob(int k, int delta) {
     if (k < 0 || k > 3 || delta == 0) return;
     if (game) { gameKnob(k, delta); return; }
+    if (dsetMode()) return;   // le morceau ne doit pas bouger pendant qu'on fait un DrumSet
     if (view == V_SAMPLER && editSample) { samplerKnob(k, delta); return; }
     if (!knobsVisible()) knobShowUntil = time + 2.5f;
     else if (view != V_SESSION && view != V_EDIT && view != V_INST) knobShowUntil = time + 2.5f;

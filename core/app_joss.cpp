@@ -220,13 +220,23 @@ void App::setlistLayout() {
     for (const Json& j : docs) ptrs.push_back(&j);
     joss::padLayout(ptrs, slRow);
     slPads = true;
-    // Niveaux communs : ceux déjà choisis pour cette setlist, sinon ceux du premier morceau qui joue la ligne.
+    slSet.clear();
+    for (const Json& j : docs) if (slSet.empty()) slSet = joss::drumSetOf(j);
+    // Niveaux communs : ceux déjà choisis pour cette setlist, sinon ceux du premier morceau qui joue la ligne
+    // (avec un DrumSet : d'abord un morceau qui l'a déjà).
+    std::string setWas;
+    if (!slSet.empty()) std::stable_partition(docs.begin(), docs.end(), [&](const Json& j) { return joss::drumSetOf(j) == slSet; });
     std::ifstream f(setlistsDir + "/" + slLive.name + ".niveaux");
     for (std::string line; std::getline(f, line);) {
         int r, db;
+        if (line.rfind("set ", 0) == 0) setWas = line.substr(4);
         if (!line.empty() && line[0] != '#' && std::sscanf(line.c_str(), "%d %d", &r, &db) == 2 && r >= 0 && r < 32) slLevel[r] = db;
     }
     bool added = false;
+    if (!slSet.empty() && slSet != setWas) {   // nouveau DrumSet : ces volumes étaient ceux des anciens sons
+        for (int& l : slLevel) l = 1000;
+        added = true;
+    }
     for (int p = 0; p < JOSS_PADS; p++) {
         int r = slRow[p];
         if (r < 0 || slLevel[r] != 1000) continue;
@@ -248,6 +258,7 @@ void App::setlistLayout() {
 void App::saveSetlistLevels() {
     if (!slActive || setlistsDir.empty()) return;
     std::string out = "# niveaux communs (dB) de la setlist : ligne JossLink, niveau\n";
+    if (!slSet.empty()) out += "set " + slSet + "\n";
     for (int r = 0; r < 32; r++) if (slLevel[r] != 1000) out += std::to_string(r) + " " + std::to_string(slLevel[r]) + "\n";
     writeProjectText(out, setlistsDir + "/" + slLive.name + ".niveaux");
 }
@@ -371,10 +382,29 @@ void App::jossPull(bool force) {
         return;
     }
     if (!why.empty()) std::fprintf(stderr, "JossLink : %s remplacé (%s)\n", link.c_str(), why.c_str());
+    // Nouveau DrumSet : les samples et réglages mis à la main sur les anciens sons ne vont pas aux nouveaux.
+    std::string set = joss::drumSetOf(j), was;
+    { std::lock_guard<std::recursive_mutex> lk(eng.mtx); was = eng.song.jossSet; }
+    bool newSet = !set.empty() && set != was;
+    if (newSet) {
+        std::fprintf(stderr, "JossLink : %s, DrumSet « %s »\n", link.c_str(), set.c_str());
+        backupFile(projectPath(projectName), "avant DrumSet");
+        undoReady = false;   // historique neuf : les états d'avant ont les notes sur les anciens pads
+        if (useFixed && slSet != set) { setlistLayout(); for (int p = 0; p < JOSS_PADS; p++) fixed[p] = slRow[p]; }
+    }
     std::vector<SampleRef> refs;
     {
         std::lock_guard<std::recursive_mutex> lk(eng.mtx);
         if (!joss::toSong(j, eng.song, jossDir() + "/Sons", refs, useFixed ? fixed : nullptr)) return;
+        if (newSet) {
+            eng.song.jossOwn.clear();
+            if (auto* dk = dynamic_cast<DrumKit*>(eng.song.tracks[0].inst.get()))
+                for (int p = 0; p < JOSS_PADS; p++) {
+                    if (eng.song.jossRow[p] < 0) continue;
+                    for (float& v : dk->soundParam[p]) v = 0.5f;
+                    dk->soundSat[p] = 0.f;
+                }
+        }
         for (SampleRef& r : refs) {   // samples choisis sur la MPC : gardés
             auto w = eng.song.jossOwn.find(eng.song.ownKey(r.sound));
             if (w != eng.song.jossOwn.end()) r.path = w->second;

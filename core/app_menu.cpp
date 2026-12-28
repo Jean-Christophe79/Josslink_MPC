@@ -46,7 +46,7 @@ std::string freeSpace(const std::string& dir) {
 
 // ---------------------------------------------------------------- aller et venir
 
-bool App::fromMenu() const { return (view == V_INST || view == V_KIT || view == V_SMP) && instReturn == V_MENU; }
+bool App::fromMenu() const { return dsetMode() || ((view == V_INST || view == V_KIT || view == V_SMP) && instReturn == V_MENU); }
 
 void App::openSection(int s) {
     menuSec = std::clamp(s, 0, (int)SEC_COUNT - 1);
@@ -136,6 +136,7 @@ void App::touchMenu(int x, int y) {
                 instReturn = V_MENU;
                 openSamples(t, selSound[t]);
             }
+            else if (card(3).contains(x, y)) openDrumSets();
             break;
         case SEC_MIDI:
             for (int i = 0; i < 3; i++) if (midiCard(i).contains(x, y)) { midiTab = i; view = V_MIDI; }
@@ -177,7 +178,8 @@ void App::drawMenu() {
             bigCard(card(0), "Enregistrer et découper", "Entrées audio, seuil, découpe, puis sur un pad ou le synthé", 0xED7D31);
             bigCard(card(1), "Changer les sons des Drums", "Catalogue par instrument, style et puissance, carte SD, clé USB", track(0).color);
             bigCard(card(2), "Changer les sons des Percus", "Les mêmes sources, pour les 16 pads de percussions", track(1).color);
-            cv.text(PX + 6, 500, analysis(), 2, DIM);
+            bigCard(card(3), "Créer un DrumSet", "Une batterie de 32 sons dans un seul fichier, pour tous tes morceaux", 0xFFD23F);
+            cv.text(PX + 6, 618, analysis(), 2, DIM);
             break;
         case SEC_MIDI:
             cv.text(PX + 6, 76, "MIDI", 3, TEXT);

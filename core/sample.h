@@ -1,6 +1,7 @@
 // Samples : données audio, fichiers WAV et enregistreur depuis l'entrée audio.
 #pragma once
 #include <atomic>
+#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -19,12 +20,16 @@ using SamplePtr = std::shared_ptr<Sample>;
 // Fichiers WAV : lecture PCM 8/16/24/32 bits et flottant 32 bits, mono ou stéréo ;
 // écriture en PCM 24 bits stéréo.
 SamplePtr loadWav(const std::string& path);
+SamplePtr parseWav(const uint8_t* data, size_t size);   // le même, déjà en mémoire
 // FLAC (fichiers préparés pour JossLink), et l'un ou l'autre selon l'extension.
 SamplePtr loadFlac(const std::string& path);
 SamplePtr loadAudioFile(const std::string& path);
 // Nom montré d'un fichier audio : sans dossier ni extension. Les anciens envois d'AblejossLink mettaient le nom du
 // morceau devant (JossLink/Sons/« 03_Utopie - Kick.flac ») : c'est « Kick ».
 std::string soundTitle(const std::string& path);
+// Son d'un DrumSet envoyé par AblejossLink, « MonSet - PAD05_Clap.flac » : son pad (0..31, -1 si ce n'en est pas un),
+// le nom du set et celui du son. À garder d'accord avec DrumSet.java.
+int drumSetPad(const std::string& path, std::string* set = nullptr, std::string* title = nullptr);
 void setSongTitles(const std::vector<std::string>& titles);   // titres des morceaux JossLink, pour les reconnaître
 bool isSongSound(const std::string& path);                    // son de piste audio : « 03_Utopie », « 03_Utopie (2) »
 bool saveWav(const Sample& s, const std::string& path);

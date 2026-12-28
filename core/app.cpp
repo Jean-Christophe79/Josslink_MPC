@@ -166,6 +166,7 @@ void App::touchDown(int x, int y) {
         case V_OUTS: touchOuts(x, y); break;
         case V_KIT: touchKit(x, y); break;
         case V_SMP: touchSamples(x, y); break;
+        case V_DSET: touchDrumSet(x, y); break;
         default: break;
     }
 }
@@ -257,6 +258,11 @@ void App::touchTop(int x, int y) {
 
 void App::padBankButton(int bank) {
     if (bank < 0 || bank > 3 || game) return;
+    if (dsetMode()) {
+        if (bank > 1) say("Un DrumSet a 32 pads : banques A et B", 1.5f);
+        else dsSelect(bank * DrumKit::BANK + dsSel % DrumKit::BANK);
+        return;
+    }
     const Track& tr = track(selTrack);
     if (!tr.isKit()) { say("Banques de pads : pour Drums et Percus"); return; }
     for (int p = 0; p < 16; p++) if (held[p].on) padUp(p);   // un pad tenu ne reste pas coincé
@@ -272,6 +278,7 @@ void App::padDown(int pad, int vel) {
     if (pad < 0 || pad > 15) return;
     if (booting()) { skipBoot(); return; }
     if (game) { gamePad(pad, true); return; }
+    if (dsetMode()) { dsPadDown(pad, vel); return; }
     if (levels16 && levelsTrack != selTrack) levels16 = false;
     int pitch = levels16 ? levelsPitch : padPitch(selTrack, pad);
     if (levels16) vel = 8 + pad * 119 / 15;                     // pad 1 : très doux … pad 16 : à fond
@@ -411,6 +418,7 @@ void App::button(Btn b) {
         case Btn::TAP: footAction(FA_TAP); break;   // tap tempo
         case Btn::UNDO:   // dans le sampleur : le sample, pas le morceau
             if (view == V_SAMPLER && editSample) { undoEdit(shift); break; }
+            if (dsetMode()) { dsUndoStep(shift); break; }
             if (shift) redo(); else undo();
             break;
         case Btn::SHIFT: break;   // tenu : voir setShift
@@ -490,6 +498,7 @@ void App::update(float dt) {
     updateGame(dt);
     updateSampler(dt);
     updateSamples();
+    updateDrumSet();
     updateEditor();
     updateBpmHold();
     updatePadModes();
@@ -528,6 +537,10 @@ uint32_t App::padColor(int pad) const {
     // Couleurs du logo JossLink par colonne : vert, orange, orange, jaune.
     static const uint32_t COLUMN[4] = {0x70AD47, 0xED7D31, 0xED7D31, 0xFFC000};
     uint32_t c = COLUMN[pad % 4];
+    if (dsetMode()) {   // le DrumSet en cours : allumés, les pads qui ont un son
+        bool has = dsPads[dsSel / DrumKit::BANK * DrumKit::BANK + pad].smp != nullptr;
+        return pad == dsSel % DrumKit::BANK ? mix(0x9A7E20, 0xFFFFFF, padFlash[pad]) : mix(scaleColor(c, has ? 0.35f : 0.05f), 0xFFFFFF, padFlash[pad]);
+    }
     if (held[pad].on) return eraseHeld ? 0xFF3030 : 0xFFFFFF;
     float f = padFlash[pad];
     if (levels16 && levelsTrack == selTrack)   // 16 LEVELS : du sombre au clair
@@ -556,6 +569,7 @@ bool App::buttonLit(Btn b) const {
         case Btn::MAIN: return view == V_SESSION || view == V_ARR;
         case Btn::UNDO:
             if (view == V_SAMPLER && editSample) return shift ? !smpRedo.empty() : !smpUndo.empty();
+            if (dsetMode()) return shift ? !dsRedo.empty() : !dsUndo.empty();
             return shift ? !redoStack.empty() : !undoStack.empty();
         case Btn::SHIFT: return shift;
         case Btn::COPY: return copyLit();
@@ -604,6 +618,7 @@ void App::render() {
         case V_OUTS: drawOuts(); break;
         case V_KIT: drawKit(); break;
         case V_SMP: drawSamples(); break;
+        case V_DSET: drawDrumSet(); break;
         default: drawArrangement(); break;
     }
     if (knobsVisible()) drawKnobs();
@@ -678,10 +693,10 @@ void App::drawTop() {
     char sig[16]; std::snprintf(sig, sizeof sig, "%d/%d", eng.song.sigNum, eng.song.sigDen);
     cv.text(R_SIG.x + 4, 33, sig, 2, (eng.song.sigNum != 4 || eng.song.sigDen != 4) ? 0xE8C547 : DIM);
 
-    button3d(cv, R_TAB_SESSION, "SESSION", view == V_SESSION || view == V_EDIT || ((view == V_INST || view == V_KIT || view == V_SMP) && instReturn != V_MENU)
+    button3d(cv, R_TAB_SESSION, "SESSION", view == V_SESSION || view == V_EDIT || (!dsetMode() && (view == V_INST || view == V_KIT || view == V_SMP) && instReturn != V_MENU)
                                                 || (view == V_MASTER && busDrums && busReturn != V_INST));
     button3d(cv, R_TAB_ARR, "ARRANGEMENT", view == V_ARR);
-    button3d(cv, R_TAB_MENU, "MENU", (inMenuArea() && view != V_PROJ && !(view == V_MASTER && busDrums && busReturn != V_INST)) || ((view == V_INST || view == V_KIT || view == V_SMP) && instReturn == V_MENU));
+    button3d(cv, R_TAB_MENU, "MENU", (inMenuArea() && view != V_PROJ && !(view == V_MASTER && busDrums && busReturn != V_INST)) || fromMenu());
 }
 
 

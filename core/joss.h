@@ -40,6 +40,9 @@ bool toSong(const Json& j, Song& song, const std::string& sonsDir, std::vector<S
 // Banque A d'abord, puis B, C, D. Rend le nombre de lignes jouées.
 int padLayout(const std::vector<const Json*>& songs, int row[JOSS_PADS]);
 
+// Nom du DrumSet posé par AblejossLink dans ce morceau (vide : aucun).
+std::string drumSetOf(const Json& j);
+
 // Enchaînements des séquences (« repeat », « follow ») → scènes du morceau.
 void readFollow(const Json& j, Song& song);
 // Le fichier JossLink mis à jour avec la batterie, le tempo et l'arrangement de song.

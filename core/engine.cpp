@@ -13,6 +13,7 @@ void Engine::setSampleRate(float s) {
     master.setSampleRate(s);
     song.drumBus.setSampleRate(s);
     for (auto& t : song.tracks) if (t.inst) t.inst->setSampleRate(s);
+    if (setKit) setKit->setSampleRate(s);
     bufL.assign(4096, 0.f); bufR.assign(4096, 0.f);
 }
 
@@ -414,6 +415,12 @@ void Engine::renderChunk(float* lr, int n, float* aux) {
         level[i] = pk;
     }
     if (songMode_ && playing_ && !back.empty()) mixBacking(lr, aux, n);
+    if (setKit) {
+        std::fill(bufL.begin(), bufL.begin() + n, 0.f);
+        std::fill(bufR.begin(), bufR.begin() + n, 0.f);
+        setKit->renderStereo(bufL.data(), bufR.data(), n);
+        for (int i = 0; i < n; i++) { lr[2 * i] += bufL[i]; lr[2 * i + 1] += bufR[i]; }
+    }
     if (prevActive && prevSample) {
         const Sample& s = *prevSample;
         double pos = prevPos, step = s.sr / sr;

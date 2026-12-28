@@ -34,6 +34,7 @@ std::string projectText(const Song& song) {
         o.f("jossrows %d\n", song.jossRows);
         if (song.jossBanks) o.s += "jossbanks 1\n";
         if (song.jossFollow) o.s += "jossfollow 1\n";
+        if (!song.jossSet.empty()) o.s += "jossset " + song.jossSet + "\n";
         for (int p = 0; p < JOSS_PADS; p++) if (song.jossRow[p] >= 0) o.f("jossrow %d %d\n", p, song.jossRow[p]);
         for (auto& w : song.jossOwn) o.s += "jossown " + std::to_string(w.first) + " " + w.second + "\n";
     }
@@ -119,7 +120,7 @@ static bool loadFrom(Song& song, std::istream& in, std::vector<SampleRef>* sampl
     song.clearFollow();
     song.drumBus.reset();
     if (!music) { song.audio.clear(); song.audioDb = 0; song.audioMute = false; song.midiMaps.clear(); song.memo.clear(); }
-    if (!music) { song.joss.clear(); song.jossHash = 0; song.jossRows = 18; song.jossBanks = false; song.jossFollow = false; song.jossOwn.clear(); for (int& r : song.jossRow) r = -1; }
+    if (!music) { song.joss.clear(); song.jossHash = 0; song.jossRows = 18; song.jossBanks = false; song.jossFollow = false; song.jossOwn.clear(); song.jossSet.clear(); for (int& r : song.jossRow) r = -1; }
     Track* tr = nullptr;
     int trackIndex = -1;
     Clip* clip = nullptr;
@@ -142,6 +143,7 @@ static bool loadFrom(Song& song, std::istream& in, std::vector<SampleRef>* sampl
             if (ss >> s >> n >> f && s >= 0 && s < MAX_SCENES) { song.sceneRepeat[s] = std::clamp(n, 0, (int)Song::MAX_REPEAT); song.sceneFollow[s] = f >= 0 && f < MAX_SCENES ? f : (int)Song::FOLLOW_STOP; }
         }
         else if (key == "josshash") { if (!music) { std::string h; ss >> h; song.jossHash = std::strtoull(h.c_str(), nullptr, 16); } }
+        else if (key == "jossset") { if (!music) std::getline(ss >> std::ws, song.jossSet); }
         else if (key == "jossown") { int k; if (!music && ss >> k) { std::string f; std::getline(ss >> std::ws, f); song.jossOwn[k] = f; } }
         else if (key == "jossrow") { int p, r; if (!music && ss >> p >> r && p >= 0 && p < JOSS_PADS) song.jossRow[p] = r; }
         else if (key == "midimap") { std::string r; std::getline(ss, r); MidiMap m; if (!music && parseMap(r, m)) song.midiMaps.push_back(m); }

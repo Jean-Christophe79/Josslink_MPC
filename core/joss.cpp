@@ -154,6 +154,11 @@ template <class SampleOf, class NoteOf>
 void placeRows(const bool* used, SampleOf sampleOf, NoteOf noteOf, int row[JOSS_PADS]) {
     auto placed = [&](int r) { for (int p = 0; p < JOSS_PADS; p++) if (row[p] == r) return true; return false; };
     auto place = [&](int r) { for (int p = 0; p < JOSS_PADS; p++) if (row[p] < 0) { row[p] = r; return; } };
+    // DrumSet : chaque son sur le pad écrit dans son nom, joué ou non
+    for (int r = 0; r < ROWS; r++) {
+        int p = drumSetPad(sampleOf(r));
+        if (p >= 0 && row[p] < 0 && !placed(r)) row[p] = r;
+    }
     for (int r = 0; r < ROWS; r++) {
         if (!used[r] || !sampleOf(r).empty() || placed(r)) continue;
         int p = padForGm(noteOf(r));
@@ -188,6 +193,12 @@ bool melodyMoved(const Json& before, const Json& after) {
     return false;
 }
 
+std::string drumSetOf(const Json& j) {
+    std::string set;
+    for (int r = 0; r < ROWS; r++) if (const Json* in = instrumentOf(j, r)) if (drumSetPad(in->s("sample"), &set) == r) return set;
+    return std::string();
+}
+
 int padLayout(const std::vector<const Json*>& songs, int row[JOSS_PADS]) {
     bool used[ROWS] = {};
     for (const Json* j : songs) {
@@ -198,7 +209,8 @@ int padLayout(const std::vector<const Json*>& songs, int row[JOSS_PADS]) {
             for (int r = 0; r < ROWS; r++) for (int s = 0; s < MAX_STEPS && !used[r]; s++) used[r] = c.v[r][s] > 0;
         }
     }
-    auto sampleOf = [&](int r) {
+    auto sampleOf = [&](int r) {   // un son de DrumSet d'abord : il impose son pad à toute la setlist
+        for (const Json* j : songs) if (const Json* in = j ? instrumentOf(*j, r) : nullptr) if (drumSetPad(in->s("sample")) >= 0) return in->s("sample");
         for (const Json* j : songs) if (const Json* in = j ? instrumentOf(*j, r) : nullptr) if (!in->s("sample").empty()) return in->s("sample");
         return std::string();
     };
@@ -212,7 +224,7 @@ int padLayout(const std::vector<const Json*>& songs, int row[JOSS_PADS]) {
     for (int r = 0; r < ROWS; r++) { onlyUsed[r] = used[r]; n += used[r]; }
     // seulement les lignes jouées : un pad n'est pas pris par un son qu'aucun morceau ne joue
     placeRows(onlyUsed, sampleOf, noteOf, row);
-    for (int p = 0; p < JOSS_PADS; p++) if (row[p] >= 0 && !used[row[p]]) row[p] = -1;
+    for (int p = 0; p < JOSS_PADS; p++) if (row[p] >= 0 && !used[row[p]] && drumSetPad(sampleOf(row[p])) != p) row[p] = -1;
     return n;
 }
 
@@ -252,6 +264,7 @@ bool toSong(const Json& j, Song& song, const std::string& sonsDir, std::vector<S
 
     song.jossRows = ROWS;
     song.jossBanks = true;
+    song.jossSet = drumSetOf(j);
     song.bpm = (float)std::clamp(j.d("bpm", 120), 40.0, 250.0);
     song.sigNum = 4; song.sigDen = 4;
     song.scenes = std::max(nseq, NSCENES);

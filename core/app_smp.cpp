@@ -112,10 +112,37 @@ void App::openSamples(int t, int pad) {
     smpTrack = t; smpPad = pad;
     selTrack = t; selSound[t] = pad;
     padBank[t] = pad / DrumKit::BANK;
+    smpSet = false;
+    smpOpen();
+    eng.liveNoteOn(t, pad, 110);
+}
+
+void App::openSetSamples() {
+    smpPad = dsSel;
+    smpSet = true;
+    smpOpen();
+}
+
+SamplePtr App::smpCurrent() const {
+    if (smpSet) return dsPads[smpPad].smp;
+    auto* dk = dynamic_cast<const DrumKit*>(track(smpTrack).inst.get());
+    return dk ? dk->sample(smpPad) : nullptr;
+}
+
+std::string App::smpCurrentName() const {
+    if (smpSet) return dsPads[smpPad].smp ? dsPads[smpPad].label : "vide";
+    return track(smpTrack).inst->soundName(smpPad);
+}
+
+void App::smpPlayPad() {
+    eng.stopPreview();
+    if (smpSet) dsPlay(smpPad, 110); else eng.liveNoteOn(smpTrack, smpPad, 110);
+}
+
+void App::smpOpen() {
     smpProj = projectName;
     smpSel.clear(); smpInfo.clear(); smpHeard.reset();
     view = V_SMP;
-    eng.liveNoteOn(t, pad, 110);
     smpAutoInst = true; smpNear.clear();
     smpPadChanged();
     if (catalog.running() && time - smpScanned > 120.f) { smpScanned = time; catalog.rescan(); }   // sons arrivés depuis
@@ -205,8 +232,8 @@ void App::startCatalog() {
 void App::smpPadChanged() {
     if (!smpAutoInst) return;
     int inst = -1, style = 0;
-    if (auto* dk = dynamic_cast<DrumKit*>(track(smpTrack).inst.get())) {
-        cat::classify(dk->soundName(smpPad), inst, style);
+    if (track(smpTrack).isKit()) {
+        cat::classify(smpCurrentName(), inst, style);
         if (inst == cat::instrumentCount() - 1) inst = -1;
     }
     if (inst == smpQ.inst) return;
@@ -219,7 +246,7 @@ void App::smpFindNear() {
     if (!catalog.running()) { say("Pas de catalogue ici"); return; }
     SamplePtr s = smpHeard;
     std::string path = smpHeard ? smpSel : "";
-    if (!s) if (auto* dk = dynamic_cast<DrumKit*>(track(smpTrack).inst.get())) { s = dk->sample(smpPad); if (s) path = s->path; }
+    if (!s) { s = smpCurrent(); if (s) path = s->path; }
     if (!s) { say("Touche d'abord un sample"); return; }
     if (!catalog.features(path, smpNearF)) smpNearF = cat::analyze(*s);
     smpNear = s->name; smpNearPath = path;
@@ -294,6 +321,12 @@ std::string App::importSample(const std::string& path) {
 
 bool App::smpAssign() {
     if (!smpHeard) { say("Touche d'abord un sample"); return false; }
+    if (smpSet) {   // le .zip contiendra le son : rien à copier
+        dsPut(smpPad, smpHeard);
+        smpInfo = "Posé sur le pad";
+        smpPlayPad();
+        return true;
+    }
     std::string path = importSample(smpSel);
     if (path.empty()) { say("Copie impossible"); return false; }
     SamplePtr s = smpHeard;
@@ -306,8 +339,7 @@ bool App::smpAssign() {
     if (!dk) return false;
     putSample(smpTrack, smpPad, s);
     smpInfo = path != smpSel ? "Copié dans « Mes samples » et posé" : "Posé sur le pad";
-    eng.stopPreview();
-    eng.liveNoteOn(smpTrack, smpPad, 110);
+    smpPlayPad();
     return true;
 }
 
@@ -317,7 +349,7 @@ void App::updateSamples() {
         return;
     }
     // Un pad tapé sur la MPC devient le pad à changer.
-    if (selTrack == smpTrack && selSound[smpTrack] != smpPad) { smpPad = selSound[smpTrack]; smpInfo.clear(); smpPadChanged(); }
+    if (!smpSet && selTrack == smpTrack && selSound[smpTrack] != smpPad) { smpPad = selSound[smpTrack]; smpInfo.clear(); smpPadChanged(); }
     if (time < smpCheck) return;
     smpScanPlaces();   // clé branchée ou retirée
     if (smpCat && smpRows.empty()) smpScan();   // l'analyse avance
@@ -330,16 +362,18 @@ void App::updateSamples() {
 }
 
 void App::touchSamples(int x, int y) {
-    if (smpProj != projectName) { view = V_SESSION; return; }   // un autre morceau s'est ouvert
+    if (!smpSet && smpProj != projectName) { view = V_SESSION; return; }   // un autre morceau s'est ouvert
+    if (B_BACK.contains(x, y) && smpSet) { eng.stopPreview(); view = V_DSET; return; }
     if (B_BACK.contains(x, y)) { eng.stopPreview(); saveNow(); selTrack = smpTrack; view = V_INST; return; }
     for (int d : {-1, 1})
         if ((d < 0 ? B_PADPREV : B_PADNEXT).contains(x, y)) {
-            smpPad = (smpPad + d + DrumKit::PADS) % DrumKit::PADS;
-            selTrack = smpTrack; selSound[smpTrack] = smpPad; padBank[smpTrack] = smpPad / DrumKit::BANK;
+            int n = smpSet ? dset::PADS : DrumKit::PADS;
+            smpPad = (smpPad + d + n) % n;
+            if (smpSet) dsSel = smpPad;
+            else { selTrack = smpTrack; selSound[smpTrack] = smpPad; padBank[smpTrack] = smpPad / DrumKit::BANK; }
             smpInfo.clear();
             smpPadChanged();
-            eng.stopPreview();
-            eng.liveNoteOn(smpTrack, smpPad, 110);
+            smpPlayPad();
             return;
         }
     for (int i = 0; i < (int)smpPlaces.size() && i < MAX_PLACES; i++)
@@ -370,19 +404,23 @@ void App::touchSamples(int x, int y) {
     if (B_LAST.contains(x, y)) { smpPage = std::min(pages - 1, smpPage + jump); return; }
     if (B_PUT.contains(x, y)) { smpAssign(); return; }
     if (B_ORIGIN.contains(x, y)) {
-        auto* dk = dynamic_cast<DrumKit*>(track(smpTrack).inst.get());
-        if (!dk || !dk->sample(smpPad)) { say("Ce pad a déjà son son d'origine"); return; }
+        if (smpSet) {
+            if (!smpCurrent()) { say("Ce pad est vide", 1.2f); return; }
+            dsPut(smpPad, nullptr);
+            smpInfo = "Pad vidé";
+            return;
+        }
+        if (!smpCurrent()) { say("Ce pad a déjà son son d'origine"); return; }
         putSample(smpTrack, smpPad, nullptr);
         smpInfo = "Son d'origine remis";
-        eng.stopPreview();
-        eng.liveNoteOn(smpTrack, smpPad, 110);
+        smpPlayPad();
         return;
     }
     if (B_UNDO.contains(x, y)) {
-        undo();
+        if (smpSet) dsUndoStep(false); else undo();
         return;
     }
-    if (B_REDO.contains(x, y)) { redo(); return; }
+    if (B_REDO.contains(x, y)) { if (smpSet) dsUndoStep(true); else redo(); return; }
     if (x < LX || x >= LX + LW || y < listY(smpCat) || y >= listY(smpCat) + smpRowsN() * LH) return;
     int i = smpPage * smpRowsN() + (y - listY(smpCat)) / LH;
     if (i >= (int)smpRows.size()) return;
@@ -396,12 +434,11 @@ void App::touchSamples(int x, int y) {
 }
 
 void App::drawSamples() {
-    auto* dk = dynamic_cast<const DrumKit*>(track(smpTrack).inst.get());
-    if (smpProj != projectName || !dk) { view = V_SESSION; drawSession(); return; }
+    if (!smpSet && (smpProj != projectName || !track(smpTrack).isKit())) { view = V_SESSION; drawSession(); return; }
     std::string pad = std::string(1, char('A' + smpPad / DrumKit::BANK)) + std::to_string(smpPad % DrumKit::BANK + 1);
     smpButton(cv, B_BACK, "◀ Retour");
-    cv.fill(172, 66, 8, 36, track(smpTrack).color);
-    cv.textFit({190, 66, 700, 38}, "Pad " + pad + " : " + dk->soundName(smpPad), 3, TEXT);
+    cv.fill(172, 66, 8, 36, smpSet ? 0xED7D31 : track(smpTrack).color);
+    cv.textFit({190, 66, 700, 38}, (smpSet ? "DrumSet, pad " : "Pad ") + pad + " : " + smpCurrentName(), 3, TEXT);
     smpButton(cv, B_PADPREV, "◀ Pad d'avant");
     smpButton(cv, B_PADNEXT, "Pad suivant ▶");
     for (int i = 0; i < (int)smpPlaces.size() && i < MAX_PLACES; i++) {
@@ -473,11 +510,11 @@ void App::drawSamples() {
     smpButton(cv, B_NEXT, "▶", false, smpPage + 1 < pages);
     smpButton(cv, B_LAST, "▶▶", false, smpPage + 1 < pages);
     smpButton(cv, B_PUT, "Mettre sur le pad " + pad, smpHeard != nullptr, smpHeard != nullptr);
-    smpButton(cv, B_ORIGIN, smpPad < DrumKit::BANK ? "Son d'origine" : "Vider le pad", false, dk->sample(smpPad) != nullptr);
-    smpButton(cv, B_UNDO, "Annuler", false, !undoStack.empty());
-    smpButton(cv, B_REDO, "Rétablir", false, !redoStack.empty());
+    smpButton(cv, B_ORIGIN, smpPad < DrumKit::BANK && !smpSet ? "Son d'origine" : "Vider le pad", false, smpCurrent() != nullptr);
+    smpButton(cv, B_UNDO, "Annuler", false, smpSet ? !dsUndo.empty() : !undoStack.empty());
+    smpButton(cv, B_REDO, "Rétablir", false, smpSet ? !dsRedo.empty() : !redoStack.empty());
     std::string info = smpSel.empty() ? "Touche un sample pour l'écouter. Un pad tapé sur la MPC devient le pad à changer."
                                       : soundTitle(smpSel) + (smpInfo.empty() ? "" : "  ·  " + smpInfo);
-    smpButton(cv, B_NEAR, "Sons proches", false, catalog.running() && (smpHeard || dk->sample(smpPad)));
+    smpButton(cv, B_NEAR, "Sons proches", false, catalog.running() && (smpHeard || smpCurrent()));
     cv.textFit({LX, 728, 725, 50}, info, 2, smpSel.empty() ? DIM : TEXT);
 }
