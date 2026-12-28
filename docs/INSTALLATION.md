@@ -27,6 +27,8 @@ ssh root@ADRESSE_DE_LA_MPC
 
 Avec cette image, **n'importe qui sur le même réseau peut entrer en administrateur, sans mot de passe**. Ne branche pas la MPC sur un réseau public (salle, café, partage de connexion) avant d'avoir fait ceci.
 
+Les réglages ne vont **pas** dans `/etc/ssh` : la MPC efface ce dossier à chaque démarrage (voir `/etc/az01/overlayfs.conf`), et l'accès se rouvrirait sans prévenir. On passe par `/etc/default/ssh` et par la partition `/data`, qui sont conservés.
+
 Sur l'ordinateur, crée une clé, puis envoie-la :
 
 ```bash
@@ -34,37 +36,40 @@ ssh-keygen -t ed25519 -f ~/.ssh/mpcseq_ed25519
 ```
 
 ```bash
-ssh root@ADRESSE_DE_LA_MPC 'cat > /etc/ssh/authorized_keys_root && chmod 600 /etc/ssh/authorized_keys_root' < ~/.ssh/mpcseq_ed25519.pub
+ssh root@ADRESSE_DE_LA_MPC 'mkdir -p /data/system/ssh && chmod 700 /data/system/ssh && cat > /data/system/ssh/authorized_keys_root && chmod 600 /data/system/ssh/authorized_keys_root' < ~/.ssh/mpcseq_ed25519.pub
 ```
 
-Sur la MPC, déclare la clé et redémarre SSH :
+Sur la MPC, essaie d'abord sur un second accès (port 2222), sans toucher au vrai :
 
 ```bash
-cp /etc/ssh/sshd_config /etc/ssh/sshd_config.origine
-sed -i 's|^AuthorizedKeysFile.*|AuthorizedKeysFile .ssh/authorized_keys /etc/ssh/authorized_keys_%u|' /etc/ssh/sshd_config
-/usr/sbin/sshd -t && systemctl restart sshd
+/usr/sbin/sshd -p 2222 -o PidFile=/run/sshd-essai.pid -o PermitEmptyPasswords=no -o PasswordAuthentication=no -o PermitRootLogin=prohibit-password -o AuthorizedKeysFile=/data/system/ssh/authorized_keys_%u
 ```
 
-**Garde cette fenêtre ouverte** et vérifie dans une autre que la clé est bien acceptée. L'option `PreferredAuthentications` est indispensable : sans elle, l'entrée sans mot de passe ferait croire que la clé marche.
+Le message `ssh_host_rsa_key … too open` est sans importance. Depuis l'ordinateur, la clé doit entrer :
 
 ```bash
-ssh -v -i ~/.ssh/mpcseq_ed25519 -o IdentitiesOnly=yes -o PreferredAuthentications=publickey root@ADRESSE_DE_LA_MPC true 2>&1 | grep -E "Server accepts key|Authenticated"
+ssh -p 2222 -i ~/.ssh/mpcseq_ed25519 -o IdentitiesOnly=yes -o PreferredAuthentications=publickey root@ADRESSE_DE_LA_MPC echo ok
 ```
 
-La réponse doit contenir « Server accepts key » **et** « using "publickey" ». Si elle dit « using "none" », la clé n'a pas servi : ne va pas plus loin. Sinon, ferme l'accès sans mot de passe, sur la MPC :
+**Si la réponse n'est pas « ok », ne va pas plus loin** : tu t'enfermerais dehors. Sinon, sur la MPC :
 
 ```bash
-sed -i 's|^PermitEmptyPasswords.*|PermitEmptyPasswords no|; s|^PasswordAuthentication.*|PasswordAuthentication no|; s|^PermitRootLogin.*|PermitRootLogin prohibit-password|' /etc/ssh/sshd_config
-/usr/sbin/sshd -t && systemctl restart sshd
+cat > /etc/default/ssh <<"E"
+SYSCONFDIR=${SYSCONFDIR:-/etc/ssh}
+SSHD_OPTS="-o PermitEmptyPasswords=no -o PasswordAuthentication=no -o PermitRootLogin=prohibit-password -o AuthorizedKeysFile=/data/system/ssh/authorized_keys_%u"
+E
+kill $(cat /run/sshd-essai.pid)
+sync
+systemctl restart sshd
 ```
 
-Contrôle enfin que la porte est fermée. Cette commande doit répondre « Permission denied » :
+Redémarre la MPC, puis contrôle que la porte est fermée. Cette commande doit répondre « Permission denied » :
 
 ```bash
-ssh -o PubkeyAuthentication=no -o PreferredAuthentications=none root@ADRESSE_DE_LA_MPC true
+ssh -o PubkeyAuthentication=no root@ADRESSE_DE_LA_MPC true
 ```
 
-**Refais ce dernier contrôle après un redémarrage, et de temps en temps.** Le `/etc` de la MPC est une couche posée sur la partition `/data` ; sur la machine de test, ces réglages ont disparu une fois sans raison connue, et l'accès s'est rouvert.
+Une mise à jour du firmware peut changer tout cela : refais ce contrôle après.
 
 ## 3. Compiler
 

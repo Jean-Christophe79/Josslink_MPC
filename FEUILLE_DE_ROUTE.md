@@ -147,8 +147,7 @@ Reste à mesurer : numéros de note des 16 pads, sens de rotation de l'écran, p
 ## Accès SSH sécurisé (18/12/2026)
 
 - Connexion : `ssh -i ~/.ssh/mpcseq_ed25519 root@mpc-live` (clé créée pour ce Mac uniquement ; l'adresse peut changer, la MPC s'annonce comme `mpc-live`).
-- Le `/etc` modifiable peut être remis à zéro : contrôler la protection après un redémarrage (voir `docs/INSTALLATION.md`).
-- Sur la MPC : clé dans `/etc/ssh/authorized_keys_root` (`/root` est en lecture seule), `sshd_config` : clé uniquement, plus de mot de passe ni de mot de passe vide. Copie d'origine : `/etc/ssh/sshd_config.avant-mpcseq`.
+- Clé seulement. Réglages dans `/etc/default/ssh` (`SSHD_OPTS`) et clé dans `/data/system/ssh/authorized_keys_root` : la MPC efface `/etc/ssh` à chaque démarrage (`/etc/az01/overlayfs.conf`). Marche à suivre : `docs/INSTALLATION.md`.
 - Le mot de passe vide de root reste valable sur la console série interne : c'est une porte de secours en cas de problème, accessible seulement en ouvrant la machine.
 - Retour en arrière complet : réinstaller une des deux images du dossier `firmware/`.
 
