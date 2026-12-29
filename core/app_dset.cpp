@@ -147,17 +147,18 @@ void App::updateDrumSet() {
     }
 }
 
-// Pose les sons du set dans la batterie du morceau ouvert ; les autres pads et les clips ne bougent pas.
-void App::dsToSong() {
+// Pose les sons du set dans la batterie du morceau ouvert. Les clips ne bougent pas, les pads que le set laisse vides
+// non plus, sauf s'ils avaient un son d'un autre DrumSet : il s'en va (on ne mélange pas deux sets).
+bool App::dsToSong(const std::string& name, const dset::Pads& pads) {
     std::vector<std::pair<int, SamplePtr>> put;
-    std::string dir = samplesDir + "/DrumSets/" + dsName;
-    if (samplesDir.empty() || !lib::mkdirs(dir)) { say("Copie impossible"); return; }
+    std::string dir = samplesDir + "/DrumSets/" + name;
+    if (samplesDir.empty() || !lib::mkdirs(dir)) { say("Copie impossible"); return false; }
     for (int p = 0; p < dset::PADS; p++) {
-        if (!dsPads[p].smp) continue;
-        std::string bytes = dset::wavBytes(*dsPads[p].smp), there, to;
+        if (!pads[p].smp) continue;
+        std::string bytes = dset::wavBytes(*pads[p].smp), there, to;
         bool have = false;
         for (int k = 1; !have; k++) {   // un fichier déjà là n'est jamais remplacé : un autre morceau peut s'en servir
-            to = dir + "/" + dsPads[p].label + (k > 1 ? " " + std::to_string(k) : "") + ".wav";
+            to = dir + "/" + pads[p].label + (k > 1 ? " " + std::to_string(k) : "") + ".wav";
             if (!lib::exists(to)) break;
             FILE* f = std::fopen(to.c_str(), "rb");
             if (!f) continue;
@@ -166,28 +167,55 @@ void App::dsToSong() {
             std::fclose(f);
             have = n == bytes.size() && there.compare(0, n, bytes) == 0;
         }
-        if (!have && !writeProjectText(bytes, to)) { say("Copie impossible"); return; }
+        if (!have && !writeProjectText(bytes, to)) { say("Copie impossible"); return false; }
         SamplePtr s = loadAudioFile(to);
-        if (!s) { say("Copie impossible"); return; }
+        if (!s) { say("Copie impossible"); return false; }
         put.push_back({p, s});
     }
     undoCheck = 0.f; updateUndo();   // tout le set = une étape d'annulation
     {
         std::lock_guard<std::recursive_mutex> lk(eng.mtx);
         auto* dk = dynamic_cast<DrumKit*>(eng.song.tracks[0].inst.get());
-        if (!dk) return;
-        for (auto& [p, s] : put) {
-            dk->setSample(p, s);
+        if (!dk) return false;
+        auto set = [&](int p, SamplePtr s) {
+            dk->setSample(p, std::move(s));
             dk->levelDb[p] = 0; dk->soundSat[p] = 0.f;
             for (float& v : dk->soundParam[p]) v = 0.5f;
+        };
+        for (int p = 0; p < DrumKit::PADS; p++) {
+            SamplePtr old = dk->sample(p);
+            if (old && old->path.rfind(samplesDir + "/DrumSets/", 0) == 0) set(p, nullptr);
         }
+        for (auto& [p, s] : put) set(p, s);
     }
     saveNow();
     if (catalog.running()) catalog.rescan();
     selTrack = 0;
-    view = V_SESSION;
-    say("« " + dsName + " » est la batterie de ce morceau · UNDO pour annuler", 3.f);
+    say("Batterie : « " + name + " » · UNDO pour annuler", 3.f);
+    return true;
 }
+
+void App::pickDrumSet() {
+    if (!eng.song.joss.empty()) { say("Morceau JossLink : importe-le avec AblejossLink", 3.f); return; }
+    if (dataDir.empty()) { say("Seulement sur la MPC", 2.f); return; }
+    std::vector<std::string> sets = lib::listAll(dataDir + "/DrumSets", ".zip"), names = sets;
+    names.push_back("Créer un DrumSet…");
+    askList("Batterie : prendre le DrumSet…", names, [this, sets, proj = projectName](int i) {
+        if (i == (int)sets.size()) { openDrumSets(); return; }
+        if (i < 0 || i > (int)sets.size() || proj != projectName) return;
+        dset::Pads p;
+        std::string why, name = sets[i];
+        if (!dset::read(p, dsPath(name), why)) { say("« " + name + " » : " + why, 3.f); return; }
+        if (!dset::count(p)) { say("« " + name + " » est vide"); return; }
+        bool custom = false;
+        if (auto* dk = dynamic_cast<const DrumKit*>(eng.song.tracks[0].inst.get()))
+            for (int k = 0; k < DrumKit::PADS; k++) custom = custom || dk->sample(k);
+        if (!custom) { dsToSong(name, p); return; }
+        askConfirm("Mettre « " + name + " » sur la piste Drums ?\nLes sons des pads changent, les clips restent.", "Mettre",
+                   [this, name, p, proj]() { if (proj == projectName) dsToSong(name, p); });
+    });
+}
+
 
 // ---------------------------------------------------------------- écran
 
@@ -245,7 +273,7 @@ void App::touchDrumSet(int x, int y) {
         if (!n) { say("Ce DrumSet est encore vide"); return; }
         if (!eng.song.joss.empty()) { say("Morceau JossLink : importe-le avec AblejossLink", 3.f); return; }
         askConfirm("Mettre ce DrumSet dans « " + lib::title(projectName) + " » ?\n" + std::to_string(n) + (n > 1 ? " pads changent" : " pad change")
-                   + " de son, les clips restent.", "Mettre", [this, proj = projectName]() { if (proj == projectName && view == V_DSET) dsToSong(); });
+                   + " de son, les clips restent.", "Mettre", [this, proj = projectName]() { if (proj == projectName && view == V_DSET && dsToSong(dsName, dsPads)) view = V_SESSION; });
         return;
     }
     if (B_TRASH.contains(x, y)) {
@@ -280,10 +308,12 @@ void App::drawDrumSet() {
         cv.frame(r, sel || blink ? GOLD : LINE, sel ? 4 : blink ? 3 : 1);
         cv.text(r.x + 12, r.y + 12, dsPadName(p), 2, sel ? GOLD : pad.smp ? 0xD8B8A0 : 0x5A5A5A);
         if (pad.smp) cv.textFit({r.x + 12, r.y + 42, r.w - 22, r.h - 50}, pad.label, 2, TEXT);
-        else cv.text(r.x + 12, r.y + 72, "vide", 2, 0x5A5A5A);
+        // L'instrument General MIDI attendu : en grand sur un pad vide, en petit au-dessus du son sinon.
+        if (pad.smp) cv.textFit({r.x + 62, r.y + 8, r.w - 72, 24}, DrumKit::standardName(p), 1, 0xD8B8A0);
+        else { cv.textFit({r.x + 12, r.y + 42, r.w - 22, 50}, DrumKit::standardName(p), 2, 0xC4C4C4); cv.text(r.x + 12, r.y + 104, "vide", 1, 0x5A5A5A); }
     }
     const dset::Pad& pad = dsPads[dsSel];
-    cv.text(PX, 122, "Pad " + dsPadName(dsSel), 2, GOLD);
+    cv.text(PX, 122, "Pad " + dsPadName(dsSel) + " · " + DrumKit::standardName(dsSel), 2, GOLD);
     cv.textFit({PX, 148, PW, 40}, pad.smp ? pad.label : "Vide", 3, pad.smp ? TEXT : DIM);
     if (pad.smp) {
         char b[32];

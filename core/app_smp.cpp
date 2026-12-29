@@ -1,5 +1,5 @@
 // Choisir le sample d'un pad, un par un (réglages Drums ou Percus → toucher un pad).
-// À gauche les endroits (sons JossLink, mes samples, carte SD Akai, clés USB), à droite leurs dossiers.
+// À gauche les endroits (mes DrumSets, sons JossLink, mes samples, carte SD Akai, clés USB), à droite leurs dossiers.
 // Toucher un fichier l'écoute ; « Mettre sur le pad » le pose. Un sample pris hors de nos dossiers est
 // d'abord copié dans <données>/Samples : la clé peut être retirée. Rien n'est jamais écrit ailleurs.
 #include "app.h"
@@ -23,6 +23,7 @@ const long long MAX_BYTES = 40LL * 1024 * 1024;   // un son de batterie, pas un 
 Box placeBox(int i) { return {10, 118 + i * 58, 280, 52}; }
 const int MAX_PLACES = 9;
 const char* const CATALOG = "#catalogue";
+const char* const DRUMSETS = "#drumsets";
 const Box B_NEAR{1040, 724, 230, 60}, B_RESET{890, 170, 170, 44}, B_CFIND{1070, 170, 200, 44};
 // Filtres du catalogue : instrument, style, puissance, couleur, durée, attaque, ordre
 const int NF = 7;
@@ -78,6 +79,12 @@ bool fresh(std::set<std::string>& seen, const std::string& path) {
     struct stat st;
     if (stat(path.c_str(), &st) != 0) return true;
     return seen.insert(lower(soundTitle(path)) + "|" + std::to_string((long long)st.st_size)).second;
+}
+std::vector<std::string> wordsOf(const std::string& s) {
+    std::vector<std::string> words;
+    std::string w;
+    for (char c : lower(s) + " ") { if (c == ' ') { if (!w.empty()) words.push_back(w); w.clear(); } else w += c; }
+    return words;
 }
 // Les fichiers (kind 0) dans l'ordre des noms montrés, après les dossiers.
 template <class V> void byTitle(V& rows) {
@@ -152,7 +159,7 @@ void App::smpOpen() {
     for (const SmpPlace& p : smpPlaces) {
         if (smpRoot.empty() || (p.usb.empty() ? p.root != smpRoot : p.usb != smpUsb)) continue;
         smpGoPlace(p);
-        if (dir.rfind(smpRoot, 0) == 0 && lib::exists(dir)) { smpDir = dir; smpScan(); }
+        if (dir.rfind(smpRoot, 0) == 0 && lib::exists(smpInSets() && dir != smpRoot ? dsPath(smpSetOf(dir)) : dir)) { smpDir = dir; smpScan(); }
         return;
     }
     if (!smpPlaces.empty()) smpGoPlace(smpPlaces[0]);
@@ -161,6 +168,7 @@ void App::smpOpen() {
 void App::smpScanPlaces() {
     smpPlaces.clear();
     if (catalog.running()) smpPlaces.push_back({"Catalogue", CATALOG, ""});
+    if (!dataDir.empty() && !lib::listAll(dataDir + "/DrumSets", ".zip").empty()) smpPlaces.push_back({"Mes DrumSets", DRUMSETS, ""});
     if (!jossDir().empty() && lib::exists(jossDir() + "/Sons")) smpPlaces.push_back({"Sons JossLink", jossDir() + "/Sons", ""});
     if (!samplesDir.empty()) smpPlaces.push_back({"Mes samples", samplesDir, ""});
     if (!akaiDir.empty() && lib::exists(akaiDir)) smpPlaces.push_back({"Carte SD Akai", akaiDir, ""});
@@ -188,6 +196,8 @@ void App::smpScan() {
         std::vector<cat::Row> rows = smpNear.empty() ? catalog.query(smpQ) : catalog.nearTo(smpNearF, smpNearPath, smpQ.inst, 200);
         smpRows.reserve(rows.size());
         for (auto& c : rows) { SmpRow row; row.name = soundTitle(c.path); row.path = c.path; row.inCat = true; row.c = c; smpRows.push_back(std::move(row)); }
+    } else if (smpInSets()) {
+        smpScanSets(wordsOf(smpFind));
     } else if (smpFind.empty()) {
         std::vector<std::string> dirs, files;
         readDir(smpDir, dirs, files);
@@ -197,9 +207,7 @@ void App::smpScan() {
         for (auto& n : files) if (fresh(seen, smpDir + "/" + n)) smpRows.push_back({soundTitle(smpDir + "/" + n), smpDir + "/" + n, 0, false, {}});
         byTitle(smpRows);
     } else {   // recherche dans ce dossier et ceux qu'il contient : tous les mots, dans n'importe quel ordre
-        std::vector<std::string> words;
-        std::string w;
-        for (char c : lower(smpFind) + " ") { if (c == ' ') { if (!w.empty()) words.push_back(w); w.clear(); } else w += c; }
+        std::vector<std::string> words = wordsOf(smpFind);
         std::vector<std::pair<std::string, int>> todo{{smpDir, 0}};
         std::set<std::string> seen;
         for (size_t k = 0; k < todo.size() && smpRows.size() < MAX_FIND; k++) {
@@ -219,6 +227,53 @@ void App::smpScan() {
     smpPage = std::clamp(smpPage, 0, pages - 1);
 }
 
+// ---------------------------------------------------------------- « Mes DrumSets »
+
+bool App::smpInSets() const { return smpRoot == DRUMSETS; }
+
+// Le set d'un dossier ou d'un son de « Mes DrumSets » ; vide pour tout autre chemin.
+std::string App::smpSetOf(const std::string& path, int* pad) const {
+    std::string root = std::string(DRUMSETS) + "/";
+    if (path.rfind(root, 0) != 0) return "";
+    std::string s = path.substr(root.size());
+    if (!pad) return s;
+    size_t cut = s.rfind('/');
+    if (cut == std::string::npos) return "";
+    *pad = std::atoi(s.c_str() + cut + 1);
+    return *pad >= 0 && *pad < dset::PADS ? s.substr(0, cut) : "";
+}
+
+SamplePtr App::smpSetSound(const std::string& path) {
+    int pad = 0;
+    std::string set = smpSetOf(path, &pad), why;
+    if (set.empty()) return nullptr;
+    if (set != smpSetName) {
+        smpSetName.clear();
+        if (!dset::read(smpSetPads, dsPath(set), why)) { smpSetPads = dset::Pads(); say("« " + set + " » : " + why, 3.f); return nullptr; }
+        smpSetName = set;
+    }
+    return smpSetPads[pad].smp;
+}
+
+// Les sets, les sons d'un set, ou la recherche : dans le set ouvert, sinon dans tous.
+void App::smpScanSets(const std::vector<std::string>& words) {
+    if (smpSet) dsFlush();   // le set en cours est dans la liste, à jour
+    smpSetPads = dset::Pads(); smpSetName.clear();
+    bool top = smpDir == smpRoot;
+    std::vector<std::string> sets = top ? lib::listAll(dataDir + "/DrumSets", ".zip") : std::vector<std::string>{smpSetOf(smpDir)};
+    if (!top && words.empty()) smpRows.push_back({"◀ Tous mes DrumSets", smpRoot, 2, false, {}});
+    for (const std::string& set : sets) {
+        std::string dir = smpRoot + "/" + set;
+        if (top && words.empty()) { smpRows.push_back({set, dir, 1, false, {}}); continue; }
+        for (auto& [pad, label] : dset::names(dsPath(set))) {
+            std::string l = lower(label + " " + set);
+            bool all = true;
+            for (auto& x : words) all = all && l.find(x) != std::string::npos;
+            if (all && smpRows.size() < MAX_FIND) smpRows.push_back({top ? label + "  ·  " + set + " " + dsPadName(pad) : dsPadName(pad) + "  " + label, dir + "/" + std::to_string(pad), 0, false, {}});
+        }
+    }
+}
+
 void App::startCatalog() {
     if (dataDir.empty()) return;
     std::vector<std::string> roots;
@@ -232,8 +287,8 @@ void App::startCatalog() {
 void App::smpPadChanged() {
     if (!smpAutoInst) return;
     int inst = -1, style = 0;
-    if (track(smpTrack).isKit()) {
-        cat::classify(smpCurrentName(), inst, style);
+    if (smpSet || track(smpTrack).isKit()) {   // pad vide d'un DrumSet : l'instrument attendu
+        cat::classify(smpSet && !smpCurrent() ? DrumKit::standardName(smpPad) : smpCurrentName(), inst, style);
         if (inst == cat::instrumentCount() - 1) inst = -1;
     }
     if (inst == smpQ.inst) return;
@@ -282,9 +337,13 @@ void App::smpFilter(int k) {
 void App::smpHear(const std::string& path) {
     struct stat st;
     smpHeard.reset(); smpSel = path; smpInfo.clear();
-    if (stat(path.c_str(), &st) != 0) { say("Fichier introuvable (clé retirée ?)"); smpSel.clear(); return; }
-    if (st.st_size > MAX_BYTES) { smpInfo = "Trop long pour un pad (plus de 40 Mo)"; return; }
-    SamplePtr s = loadAudioFile(path);
+    SamplePtr s;
+    if (!smpSetOf(path).empty()) s = smpSetSound(path);
+    else {
+        if (stat(path.c_str(), &st) != 0) { say("Fichier introuvable (clé retirée ?)"); smpSel.clear(); return; }
+        if (st.st_size > MAX_BYTES) { smpInfo = "Trop long pour un pad (plus de 40 Mo)"; return; }
+        s = loadAudioFile(path);
+    }
     if (!s || s->frames() == 0) { smpInfo = "Fichier illisible"; return; }
     smpHeard = s;
     char b[64];
@@ -296,11 +355,18 @@ void App::smpHear(const std::string& path) {
 
 std::string App::importSample(const std::string& path) {
     if (!dataDir.empty() && path.rfind(dataDir + "/", 0) == 0) return path;   // déjà chez nous
-    if (samplesDir.empty()) return "";
-    std::string data, there;
+    if (!smpSetOf(path).empty()) {   // son d'un DrumSet
+        SamplePtr s = smpSetSound(path);
+        return s ? importBytes(dset::wavBytes(*s), s->name, ".wav") : "";
+    }
+    std::string data, t = lib::title(path);
     if (!slurpFile(path, data) || data.empty()) return "";
-    std::string t = lib::title(path), name = lib::cleanName(stem(path));
-    std::string ext = lower(t.substr(t.rfind('.')));
+    return importBytes(data, lib::cleanName(stem(path)), lower(t.substr(t.rfind('.'))));
+}
+
+std::string App::importBytes(const std::string& data, std::string name, const std::string& ext) {
+    if (samplesDir.empty()) return "";
+    std::string there;
     if (name.empty()) name = "Sample";
     lib::mkdirs(samplesDir);
     std::string to;
@@ -345,6 +411,7 @@ bool App::smpAssign() {
 
 void App::updateSamples() {
     if (view != V_SMP) {   // écran quitté : les clés sont refermées
+        if (!smpSetName.empty()) { smpSetName.clear(); smpSetPads = dset::Pads(); }
         if (smpUsbUsed) { smpUsbUsed = false; smpHeard.reset(); if (usbClose) usbClose(); }
         return;
     }
@@ -391,7 +458,7 @@ void App::touchSamples(int x, int y) {
         }
     } else if (B_FIND.contains(x, y)) {
         if (!smpFind.empty()) { smpFind.clear(); smpPage = 0; smpScan(); return; }
-        askText("Chercher un sample dans « " + lib::title(smpDir) + " »", "", [this](const std::string& s) {
+        askText("Chercher un sample dans « " + (smpInSets() && smpDir == smpRoot ? "Mes DrumSets" : lib::title(smpDir)) + " »", "", [this](const std::string& s) {
             smpFind = lib::cleanName(s); smpPage = 0; smpScan();
             if (!smpFind.empty() && smpRows.empty()) say("Aucun sample avec « " + smpFind + " »");
         });
@@ -438,7 +505,7 @@ void App::drawSamples() {
     std::string pad = std::string(1, char('A' + smpPad / DrumKit::BANK)) + std::to_string(smpPad % DrumKit::BANK + 1);
     smpButton(cv, B_BACK, "◀ Retour");
     cv.fill(172, 66, 8, 36, smpSet ? 0xED7D31 : track(smpTrack).color);
-    cv.textFit({190, 66, 700, 38}, (smpSet ? "DrumSet, pad " : "Pad ") + pad + " : " + smpCurrentName(), 3, TEXT);
+    cv.textFit({190, 66, 700, 38}, (smpSet ? "DrumSet, pad " : "Pad ") + pad + (smpSet ? std::string(" (") + DrumKit::standardName(smpPad) + ")" : "") + " : " + smpCurrentName(), 3, TEXT);
     smpButton(cv, B_PADPREV, "◀ Pad d'avant");
     smpButton(cv, B_PADNEXT, "Pad suivant ▶");
     for (int i = 0; i < (int)smpPlaces.size() && i < MAX_PLACES; i++) {
@@ -502,7 +569,7 @@ void App::drawSamples() {
         cv.textFit({b.x + 14, b.y + 2, b.w - 28, b.h - 4}, row.kind == 1 ? "▸ " + row.name : row.name, 3, sel ? DARK : row.kind ? BLUE : TEXT);
     }
     if (smpRows.empty() && smpCat) cv.text(LX + 20, listY(true) + 20, "Aucun son avec ces filtres.", 3, DIM);
-    else if (smpRows.empty()) cv.text(LX + 20, LY + 20, smpFind.empty() ? "Aucun sample ici (WAV ou FLAC)." : "Rien trouvé.", 3, DIM);
+    else if (smpRows.empty()) cv.text(LX + 20, LY + 20, smpFind.empty() ? smpInSets() ? "Ce DrumSet est vide." : "Aucun sample ici (WAV ou FLAC)." : "Rien trouvé.", 3, DIM);
     int pages = std::max(1, ((int)smpRows.size() + smpRowsN() - 1) / smpRowsN());
     smpButton(cv, B_FIRST, "◀◀", false, smpPage > 0);
     smpButton(cv, B_PREV, "◀", false, smpPage > 0);
@@ -514,7 +581,7 @@ void App::drawSamples() {
     smpButton(cv, B_UNDO, "Annuler", false, smpSet ? !dsUndo.empty() : !undoStack.empty());
     smpButton(cv, B_REDO, "Rétablir", false, smpSet ? !dsRedo.empty() : !redoStack.empty());
     std::string info = smpSel.empty() ? "Touche un sample pour l'écouter. Un pad tapé sur la MPC devient le pad à changer."
-                                      : soundTitle(smpSel) + (smpInfo.empty() ? "" : "  ·  " + smpInfo);
+                                      : (smpHeard && !smpSetOf(smpSel).empty() ? smpHeard->name : soundTitle(smpSel)) + (smpInfo.empty() ? "" : "  ·  " + smpInfo);
     smpButton(cv, B_NEAR, "Sons proches", false, catalog.running() && (smpHeard || smpCurrent()));
     cv.textFit({LX, 728, 725, 50}, info, 2, smpSel.empty() ? DIM : TEXT);
 }

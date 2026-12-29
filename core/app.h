@@ -537,7 +537,8 @@ private:
     void dsPut(int pad, SamplePtr s);
     void dsUndoStep(bool forward);
     bool dsFlush();                             // écrit le .zip s'il a changé
-    void dsToSong();
+    void pickDrumSet();                         // réglages Drums : « Batterie d'un DrumSet… »
+    bool dsToSong(const std::string& name, const dset::Pads& pads);   // le set devient la batterie du morceau ouvert
     void updateDrumSet();
     void touchDrumSet(int x, int y);
     void drawDrumSet();
@@ -549,6 +550,14 @@ private:
     void smpGoPlace(const SmpPlace& p);
     void smpHear(const std::string& path);
     bool smpAssign();
+    // « Mes DrumSets » : endroit fait de .zip. Dossier : « #drumsets/<set> », son : « #drumsets/<set>/<pad 0..31> ».
+    dset::Pads smpSetPads;                      // le set lu en dernier
+    std::string smpSetName;
+    bool smpInSets() const;
+    std::string smpSetOf(const std::string& path, int* pad = nullptr) const;
+    SamplePtr smpSetSound(const std::string& path);
+    void smpScanSets(const std::vector<std::string>& words);
+    std::string importBytes(const std::string& data, std::string name, const std::string& ext);
     std::string importSample(const std::string& path);   // copie dans Samples/ ; vide si impossible
     void updateSamples();
     void touchSamples(int x, int y);

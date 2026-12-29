@@ -30,6 +30,7 @@ const Box B_OCT_DN{760, 62, 66, 44}, B_OCT_UP{830, 62, 66, 44};
 Box bankBox(int b) { return {760 + b * 35, 62, 32, 44}; }   // batterie : banques A à D à la place des octaves
 const Box B_CLEAR{904, 62, 104, 44}, B_INST{1014, 62, 116, 44};
 const Box B_KIT{20, 350, 520, 64};   // réglages de la batterie : reprendre les sons d'un autre morceau
+const Box B_KITSET{20, 424, 520, 64};   // … ou ceux d'un DrumSet
 const Box B_BUS{900, 62, 230, 44};   // réglages de la batterie : ouvrir le Drum Buss
 // Grille
 const int GY = 116, GB = 740;                  // haut et bas de la zone des lignes
@@ -665,6 +666,7 @@ void App::touchInst(int x, int y) {
     if (B_BACK.contains(x, y)) { view = instReturn; return; }
     if (track(selTrack).type == T_DRUMS && B_BUS.contains(x, y)) { openBus(true); return; }
     if (track(selTrack).type == T_DRUMS && B_KIT.contains(x, y)) { pickKit(); return; }
+    if (track(selTrack).type == T_DRUMS && B_KITSET.contains(x, y)) { pickDrumSet(); return; }
     auto groups = track(selTrack).inst->paramGroups();
     for (int g = 0; g < (int)groups.size(); g++)
         if (instTab(g, (int)groups.size()).contains(x, y)) {
@@ -732,5 +734,6 @@ void App::drawInst() {
         bool on = eng.song.drumBus.params[MasterBus::ON].index() == 1;
         button3d(cv, B_BUS, on ? "Drum Buss : actif" : "Drum Buss…", on, 0x5BD16A);
         button3d(cv, B_KIT, "Batterie d'un autre morceau…", false, 0xE8E8E8, 3);
+        button3d(cv, B_KITSET, "Batterie d'un DrumSet…", false, 0xE8E8E8, 3);
     }
 }

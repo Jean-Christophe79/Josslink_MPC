@@ -279,6 +279,13 @@ const char* DrumKit::soundParamName(int i, int k) const {
     }
 }
 
+// Banque A : les sons de la piste Drums. Banque B : l'instrument General MIDI de la note du pad (52 à 67, Engine::kitNote).
+const char* DrumKit::standardName(int pad) {
+    static const char* const B[BANK] = {"China", "Ride cloche", "Tambourin 2", "Splash", "Cowbell 2", "Crash 2", "Vibraslap", "Ride 2",
+        "Bongo aigu", "Bongo grave", "Conga mute", "Conga ouverte", "Conga grave", "Timbale aiguë", "Timbale grave", "Agogo aigu"};
+    return pad < 0 || pad >= 2 * BANK ? "" : pad < BANK ? DRUM_NAMES[pad] : B[pad - BANK];
+}
+
 const char* DrumKit::soundName(int i) const {
     if (i < 0 || i >= PADS) return "";
     if (samples[i]) return samples[i]->name.c_str();

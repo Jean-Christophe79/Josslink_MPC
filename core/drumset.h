@@ -3,6 +3,8 @@
 #pragma once
 #include <array>
 #include <string>
+#include <utility>
+#include <vector>
 #include "sample.h"
 #include "song.h"
 
@@ -19,6 +21,8 @@ int count(const Pads& p);
 bool write(const Pads& p, const std::string& path);              // écrit à côté puis remplace : jamais à moitié
 // Faux si le fichier n'est pas entièrement lisible ici (why dit pourquoi) : on ne l'ouvre pas, pour ne rien en perdre.
 bool read(Pads& p, const std::string& path, std::string& why);
+// Les pads remplis et leurs noms, sans lire les sons ; vide si le fichier n'est pas lisible ici.
+std::vector<std::pair<int, std::string>> names(const std::string& path);
 std::string wavBytes(const Sample& s);         // WAV 24 bits, mono si les deux côtés sont pareils
 
 // La batterie d'un morceau telle qu'on l'entend : samples, sons d'origine joués dans ses clips, réglages et niveaux.

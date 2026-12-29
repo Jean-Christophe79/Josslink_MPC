@@ -158,6 +158,31 @@ bool read(Pads& out, const std::string& path, std::string& why) {
     return true;
 }
 
+std::vector<std::pair<int, std::string>> names(const std::string& path) {
+    std::vector<std::pair<int, std::string>> out;
+    FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) return out;
+    std::string e(22, 0), d;
+    bool ok = std::fseek(f, -22, SEEK_END) == 0;
+    long end = ok ? std::ftell(f) : 0;
+    ok = ok && std::fread(&e[0], 1, 22, f) == 22 && !e.compare(0, 4, "PK\x05\x06");
+    size_t size = ok ? g32(e, 12) : 0, at = ok ? g32(e, 16) : 0;
+    ok = ok && size < (1u << 20) && at + size <= (size_t)end && std::fseek(f, (long)at, SEEK_SET) == 0;
+    d.resize(ok ? size : 0);
+    ok = ok && std::fread(&d[0], 1, size, f) == size;
+    std::fclose(f);
+    for (size_t p = 0; ok && p + 46 <= d.size() && !d.compare(p, 4, "PK\x01\x02");) {
+        size_t nl = g16(d, p + 28), next = p + 46 + nl + g16(d, p + 30) + g16(d, p + 32);
+        if (next > d.size() || g16(d, p + 10) != 0) return {};
+        std::string label;
+        int pad = parseName(lib::title(d.substr(p + 46, nl)), label);
+        if (pad >= 0) out.push_back({pad, label.empty() ? "Pad " + std::to_string(pad + 1) : label});
+        p = next;
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
 Pads fromSong(const Song& song, float sr) {
     Pads out;
     const auto* dk = dynamic_cast<const DrumKit*>(song.tracks[0].inst.get());

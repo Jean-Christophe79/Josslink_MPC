@@ -90,6 +90,7 @@ public:
     // 64 sons en 4 banques de 16 (A, B, C, D : boutons Pad Bank). La banque A a les sons d'origine
     // (synthétisés) ; B, C et D ne jouent que des samples.
     static constexpr int PADS = 64, BANK = 16;
+    static const char* standardName(int pad);   // instrument General MIDI attendu sur ce pad (banques A et B)
     float flash[PADS] = {0};  // pour allumer les pads quand un son joue
     // Niveau de chaque son en dB, de -20 à +6 (0 = niveau d'origine), comme dans JossLink.
     static constexpr int LEVEL_MIN_DB = -20, LEVEL_MAX_DB = 6;
