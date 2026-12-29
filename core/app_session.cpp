@@ -154,7 +154,7 @@ void App::menuAction(int i) {
         case M_LOAD:
             if (clipsDir.empty()) break;
             clipTargetT = menuT; clipTargetS = menuS;
-            libTab = 1; projPage = 0;
+            libTab = 1; libPlace = LIB_CLIPS; projPage = 0;
             enterMenu(SEC_SONGS);
             break;
     }

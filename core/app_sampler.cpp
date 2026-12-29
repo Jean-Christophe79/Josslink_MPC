@@ -131,7 +131,7 @@ std::string App::nextSampleName() const {
     }
     char b[32];
     do std::snprintf(b, sizeof b, "Sample %03d", ++best);   // un numéro qui a encore un original n'est pas repris
-    while (!samplesDir.empty() && lib::exists(originalPath(samplesDir + "/" + b + ".wav")));
+    while (!samplesDir.empty() && sampleTaken(samplesDir + "/" + b + ".wav"));
     return b;
 }
 
@@ -174,6 +174,11 @@ void App::replaceSampleEverywhere(const SamplePtr& from, const SamplePtr& to) {
             if (same(syn->sample)) syn->sample = to;
         }
     }
+}
+
+// Ce chemin est pris : un fichier, un original gardé, ou un sample déplacé que des morceaux cherchent encore là.
+bool App::sampleTaken(const std::string& path) const {
+    return lib::exists(path) || lib::exists(originalPath(path)) || movedSample(path) != path;
 }
 
 std::string App::originalPath(const std::string& path) const {
@@ -240,10 +245,10 @@ void App::backToOriginal() {
     if (!hasOriginal) { notify("Ce sample n'a pas été modifié ici"); return; }
     std::string o = originalPath(editSample->path);
     SamplePtr s = loadWav(o);
-    if (!s || !copyBytes(o, editSample->path)) { notify("Original illisible : rien n'est modifié"); return; }
+    if (!s || (!grpFile(editSample->path) && !copyBytes(o, editSample->path))) { notify("Original illisible : rien n'est modifié"); return; }
     smpUndo.push_back(editSample);
     smpRedo.clear();
-    swapEdit(s, false);
+    swapEdit(s, grpFile(editSample->path));
     selStart = 0; selEnd = editSample->frames(); fadeIn = fadeOut = 0;
     setView(0, (double)selEnd);
     notify("Original retrouvé : " + secs(editSample->seconds()));
@@ -257,7 +262,7 @@ bool App::saveSampleTo(const std::string& wanted, int inst) {
     std::string dir = samplesDir + "/" + cat::folderFor(inst), file = name;
     lib::mkdirs(dir);
     auto pathOf = [&](const std::string& n) { return dir + "/" + n + ".wav"; };
-    for (int i = 2; lib::exists(pathOf(file)) || lib::exists(originalPath(pathOf(file))); i++) file = name + " " + std::to_string(i);   // jamais d'écrasement
+    for (int i = 2; sampleTaken(pathOf(file)); i++) file = name + " " + std::to_string(i);   // jamais d'écrasement
     SamplePtr s = trimSample(*editSample, selStart, selEnd, fadeIn, fadeOut);
     s->name = file; s->path = pathOf(file);
     std::string tmp = dir + "/.sauve.tmp";
@@ -295,6 +300,12 @@ void App::swapEdit(SamplePtr edited, bool write) {
     eng.stopPreview();
     edited->name = editSample->name;
     edited->path = editSample->path;
+    if (write && grpFile(edited->path)) {   // son du groupe : une version à part, d'autres morceaux jouent peut-être celle-ci
+        std::string was = edited->path, dir = lib::folderOf(was), base = lib::cleanName(edited->name), to;
+        for (int i = 2; to.empty() || lib::exists(to) || lib::exists(originalPath(to)); i++) to = dir + "/" + base + " " + std::to_string(i) + ".wav";
+        if (lib::exists(originalPath(was))) copyBytes(originalPath(was), originalPath(to));
+        edited->path = to;
+    }
     if (write && !edited->path.empty() && !saveWav(*edited, edited->path)) notify("Impossible d'écrire le fichier");
     replaceSampleEverywhere(editSample, edited);
     bool same = editSample->frames() == edited->frames();
@@ -313,7 +324,7 @@ void App::assignToPad(int t, int pad) {   // pad 0..15 de la banque affichée
     int s = padBank[t] * DrumKit::BANK + pad;
     if (removeMode || editSample) putSample(t, s, removeMode ? nullptr : editSample);
     std::string name = track(t).name + " pad " + char('A' + padBank[t]) + std::to_string(pad + 1);
-    if (removeMode) notify(name + (s < DrumKit::BANK ? " : son d'origine" : " : vide"));
+    if (removeMode) notify(name + (kit->originOf(s) >= 0 ? " : son d'origine" : " : vide"));
     else if (editSample) notify(editSample->name + " → " + name + (trimPending() ? "  (réglages non appliqués)" : ""));
 }
 

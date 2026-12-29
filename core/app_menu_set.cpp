@@ -33,7 +33,7 @@ void App::showLiveSetlist() {
     slEdit = lib::Setlist();
     if (!slActive) return;
     lib::Setlist s;
-    if (!lib::loadSetlist(s, setlistsDir + "/" + slLive.name + ".setlist")) s = slLive;
+    if (!loadSet(s, slLive.name)) s = slLive;
     slEdit = s;
     setTop = slActive ? slIdx - 2 : 0;
     readSetInfo();
@@ -61,7 +61,7 @@ bool App::setIsLive() const { return slActive && !slEdit.name.empty() && slLive.
 // Avant de modifier : AblejossLink ou un autre écran a pu changer le fichier entre-temps.
 bool App::setFresh() {
     lib::Setlist s;
-    if (slEdit.name.empty() || !lib::loadSetlist(s, setlistsDir + "/" + slEdit.name + ".setlist")) { showLiveSetlist(); say("Setlist introuvable"); return false; }
+    if (slEdit.name.empty() || !loadSet(s, slEdit.name)) { showLiveSetlist(); say("Setlist introuvable"); return false; }
     bool same = s.songs == slEdit.songs;
     slEdit = s;
     if (same) return true;
@@ -116,7 +116,8 @@ void App::separateCopy(int i) {
     askText("Nom de la copie", lib::title(rel) + " copie", [this, i, rel](const std::string& raw) {
         std::string to = lib::cleanName(raw);
         if (to.empty()) { say("Nom vide"); return; }
-        if (lib::exists(projectPath(to))) { say("« " + to + " » existe déjà"); return; }
+        if (!groupOf(rel).empty()) to = "@" + groupOf(rel) + "/" + to;
+        if (lib::exists(projectPath(to))) { say("« " + lib::title(to) + " » existe déjà"); return; }
         if (!setFresh() || i >= (int)slEdit.songs.size() || slEdit.songs[i] != rel) return;
         bool cur = rel == projectName;
         if (cur && eng.isPlaying()) { say("Arrête d'abord la musique"); return; }
@@ -132,20 +133,20 @@ void App::separateCopy(int i) {
         holdSet = false;
         if (cur) loadSetlistSong(i);
         openSection(SEC_SET);
-        say("« " + to + " » remplace « " + lib::title(rel) + " » dans cette setlist", 2.f);
+        say("« " + lib::title(to) + " » remplace « " + lib::title(rel) + " » dans cette setlist", 2.f);
     });
 }
 
 void App::setOptions() {
     if (slEdit.name.empty()) return;
-    std::vector<std::string> items{"Renommer…", slEdit.chain ? "Enchaîner les morceaux : oui" : "Enchaîner les morceaux : non", "Supprimer la setlist…"};
-    askList("Setlist « " + slEdit.name + " »", items, [this](int a) {
+    std::vector<std::string> items{"Renommer…", slEdit.chain ? "Enchaîner les morceaux : oui" : "Enchaîner les morceaux : non", "Enregistrer sous un nouveau nom…", "Supprimer la setlist…"};
+    askList("Setlist « " + lib::title(slEdit.name) + " »", items, [this](int a) {
         if (a == 0) {
-            askText("Renommer la setlist", slEdit.name, [this](const std::string& raw) {
-                std::string n = lib::cleanName(raw);
-                if (n.empty() || n == slEdit.name || !setFresh()) return;
-                std::string from = setlistsDir + "/" + slEdit.name, to = setlistsDir + "/" + n;
-                if (lib::exists(to + ".setlist")) { say("« " + n + " » existe déjà"); return; }
+            askText("Renommer la setlist", lib::title(slEdit.name), [this](const std::string& raw) {
+                std::string t = lib::cleanName(raw), n = lib::join(lib::folderOf(slEdit.name), t);
+                if (t.empty() || n == slEdit.name || !setFresh()) return;
+                std::string from = setPath(slEdit.name), to = setPath(n);
+                if (lib::exists(to + ".setlist")) { say("« " + t + " » existe déjà"); return; }
                 bool live = setIsLive();
                 if (!lib::renameFile(from + ".setlist", to + ".setlist")) { say("Renommage impossible"); return; }
                 if (lib::exists(from + ".niveaux")) lib::renameFile(from + ".niveaux", to + ".niveaux");   // ses volumes suivent
@@ -158,10 +159,28 @@ void App::setOptions() {
             slEdit.chain = !slEdit.chain;
             setChanged();
             say(slEdit.chain ? "À la fin d'un morceau, le suivant part sans arrêt" : "À la fin d'un morceau, le suivant est prêt et attend");
-        } else if (a == 2) {
+        } else if (a == 2) {   // la setlist de départ ne bouge pas ; on continue dans la nouvelle
+            askText("Enregistrer la setlist sous…", lib::title(slEdit.name), [this](const std::string& raw) {
+                std::string t = lib::cleanName(raw), n = lib::join(lib::folderOf(slEdit.name), t);
+                if (t.empty() || !setFresh()) return;
+                if (lib::exists(setPath(n) + ".setlist")) { say("« " + t + " » existe déjà"); return; }
+                bool live = setIsLive();
+                std::string from = setPath(slEdit.name) + ".niveaux", levels;
+                if (live) syncSetlistLevels();
+                lib::Setlist s = slEdit;
+                s.name = n;
+                if (!saveSet(s)) { say("Enregistrement impossible"); return; }
+                { std::ifstream in(from); std::stringstream b; b << in.rdbuf(); levels = b.str(); }
+                if (!levels.empty()) writeProjectText(levels, setPath(n) + ".niveaux");
+                slEdit = s;
+                if (live) { slLive.name = n; writeActiveSetlist(); }
+                readSetInfo(); scanLib();
+                say(live ? "« " + t + " » est ouverte, l'autre est gardée" : "« " + t + " » enregistrée", 2.5f);
+            });
+        } else if (a == 3) {
             std::string name = slEdit.name;
-            askConfirm("Supprimer la setlist « " + name + " » ?\nLes morceaux restent ; la liste part dans la Corbeille.", "Supprimer", [this, name]() {
-                trash(setlistsDir + "/" + name + ".setlist", "Setlists/" + name + ".setlist");
+            askConfirm("Supprimer la setlist « " + lib::title(name) + " » ?\nLes morceaux restent ; la liste part dans la Corbeille.", "Supprimer", [this, name]() {
+                trash(setPath(name) + ".setlist", "Setlists/" + name + ".setlist");
                 if (slActive && slLive.name == name) closeSetlist();   // son morceau reste ouvert, seul
                 showLiveSetlist();
                 scanLib();
@@ -182,7 +201,7 @@ void App::touchSetSection(int x, int y) {
     if (n > VIS && S_UP.contains(x, y)) { setTop = std::max(0, setTop - VIS); return; }
     if (n > VIS && S_DOWN.contains(x, y)) { setTop = std::min(n - VIS, setTop + VIS); return; }
     if (S_ADD.contains(x, y)) {
-        pickSong(slEdit, "Ajouter un morceau à « " + slEdit.name + " »", [this](const std::string& rel) {
+        pickSong(slEdit, "Ajouter un morceau à « " + lib::title(slEdit.name) + " »", [this](const std::string& rel) {
             if (!setFresh()) return;
             if (std::find(slEdit.songs.begin(), slEdit.songs.end(), rel) != slEdit.songs.end()) return;
             slEdit.songs.push_back(rel);
@@ -192,7 +211,7 @@ void App::touchSetSection(int x, int y) {
         return;
     }
     if (S_VOL.contains(x, y)) {
-        if (!setIsLive() || !inSetlistPads()) { say("Ouvre d'abord un morceau JossLink de cette setlist", 3.f); return; }
+        if (!setIsLive() || (!inSetlistPads() && grpOpen.empty())) { say("Ouvre d'abord un morceau JossLink de cette setlist", 3.f); return; }
         setVolumes = true; setVolPage = 0;
         return;
     }
@@ -277,7 +296,8 @@ void App::drawAlone() {
 std::vector<App::SetVol> App::setVolRows() const {
     std::vector<SetVol> v;
     const auto* dk = dynamic_cast<const DrumKit*>(eng.song.tracks[0].inst.get());
-    if (!dk || !inSetlistPads()) return v;
+    if (dk && !grpOpen.empty()) for (int p = 0; p < DrumKit::PADS; p++) if (!dk->empty(p)) v.push_back({p, dk->levelDb[p], dk->soundName(p)});   // la batterie du groupe
+    if (!dk || !grpOpen.empty() || !inSetlistPads()) return v;
     for (int p = 0; p < JOSS_PADS; p++) {
         int r = eng.song.jossRow[p];
         if (r < 0 || r >= 32) continue;
@@ -301,7 +321,7 @@ void App::touchSetVolumes(int x, int y) {
         std::lock_guard<std::recursive_mutex> lk(eng.mtx);
         if (auto* dk = dynamic_cast<DrumKit*>(eng.song.tracks[0].inst.get()))   // la suite (les autres morceaux) : syncSetlistLevels
             for (int p = 0; p < JOSS_PADS; p++)
-                if (eng.song.jossRow[p] == s.row) dk->levelDb[p] = std::clamp(s.db + d, (int)DrumKit::LEVEL_MIN_DB, (int)DrumKit::LEVEL_MAX_DB);
+                if ((grpOpen.empty() ? eng.song.jossRow[p] : p) == s.row) dk->levelDb[p] = std::clamp(s.db + d, (int)DrumKit::LEVEL_MIN_DB, (int)DrumKit::LEVEL_MAX_DB);
         return;
     }
 }
@@ -309,7 +329,7 @@ void App::touchSetVolumes(int x, int y) {
 void App::drawSetVolumes() {
     auto v = setVolRows();
     menuButton(V_BACK, "◀ Setlist", false, 2);
-    cv.textFit({460, 62, 800, 56}, "Volumes des Drums, communs à toute la setlist", 3, TEXT);
+    cv.textFit({460, 62, 800, 56}, grpOpen.empty() ? "Volumes des Drums, communs à toute la setlist" : "Volumes des Drums, communs à tout le groupe", 3, TEXT);
     int pages = std::max(1, ((int)v.size() + V_PER - 1) / V_PER);
     setVolPage = std::min(setVolPage, pages - 1);
     for (int k = 0; k < V_PER && setVolPage * V_PER + k < (int)v.size(); k++) {
@@ -322,7 +342,7 @@ void App::drawSetVolumes() {
         cv.textCentered({b.x + 336, b.y, 90, b.h}, (s.db > 0 ? "+" : "") + std::to_string(s.db), 3, TEXT);
     }
     if (v.empty()) cv.text(PX + 10, 160, "Ouvre un morceau JossLink de la setlist.", 3, DIM);
-    cv.text(PX + 6, 720, "En dB. Un changement s'applique à tous les morceaux de la setlist.", 2, DIM);
+    cv.text(PX + 6, 720, grpOpen.empty() ? "En dB. Un changement s'applique à tous les morceaux de la setlist." : "En dB. Un changement s'applique à tous les morceaux du groupe.", 2, DIM);
     if (pages > 1) {
         Box u = S_UP, d = S_DOWN; u.y = d.y = 694;
         menuButton(u, "◀", false, 3, setVolPage > 0);
@@ -341,7 +361,7 @@ void App::drawSetSection() {
     Box h{PX, 64, PW, 92};
     cv.fill(h, mix(0x141414, ORANGE, 0.16f)); cv.fill(h.x, h.y, 10, h.h, ORANGE);
     cv.text(h.x + 26, h.y + 10, "SETLIST OUVERTE", 2, ORANGE);
-    cv.fitted(h.x + 26, h.y + 34, 560, slEdit.name, 3, TEXT);
+    cv.fitted(h.x + 26, h.y + 34, 560, lib::title(slEdit.name), 3, TEXT);
     cv.text(h.x + 26, h.y + 68, std::to_string(n) + (n > 1 ? " morceaux" : " morceau") + (slEdit.chain ? " enchaînés" : "") + " · enregistrée toute seule", 2, DIM);
     menuButton(S_OPT, "Options…", false, 2);
     menuButton(S_CLOSE, "Fermer la setlist", false, 2);
@@ -394,6 +414,6 @@ void App::drawSetSection() {
         menuButton(S_DOWN, "▼", false, 3, setTop + VIS < n);
     }
     menuButton(S_ADD, "+ Ajouter un morceau", false, 2, !slEdit.name.empty());
-    menuButton(S_VOL, "Volumes de la setlist", false, 2, live && inSetlistPads());
+    menuButton(S_VOL, "Volumes de la setlist", false, 2, live && (inSetlistPads() || !grpOpen.empty()));
     menuButton(S_GO, "▶ Mode concert", true, 3, n > 0);
 }

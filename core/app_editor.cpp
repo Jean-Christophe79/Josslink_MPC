@@ -502,7 +502,7 @@ void App::drawEditor() {
             if (pitch == selSound[selTrack]) cv.frame(10, top + 2, lw - 4, bot - top - 4, 0xFFFFFF, 2);
             if (y >= GY && y + rh <= GY + visH) {
                 bool showLvl = lvl != 0 || (eg.kind == E_KEYS && eg.levelMode && eg.row == row);
-                cv.textFit({24, y + 4, lw - 34, showLvl ? rh / 2 + 4 : rh - 8}, tr.inst->soundName(pitch), 3, pitch >= DrumKit::BANK && dk && !dk->sample(pitch) ? 0x5A5A5A : TEXT);
+                cv.textFit({24, y + 4, lw - 34, showLvl ? rh / 2 + 4 : rh - 8}, tr.inst->soundName(pitch), 3, dk && dk->empty(pitch) ? 0x5A5A5A : TEXT);
                 if (showLvl) {
                     std::string s = (lvl > 0 ? "+" : "") + std::to_string(lvl) + " dB";
                     cv.text(24, y + rh / 2 + 12, s, 2, TEXT);
@@ -728,7 +728,7 @@ void App::drawInst() {
             cv.frame(r, LINE);
             cv.text(r.x + 8, r.y + 8, std::string(1, char('A' + p / DrumKit::BANK)) + std::to_string(i + 1), 2, DIM);
             cv.textFit({r.x + 8, r.y + 34, r.w - 14, r.h - 64}, dk->soundName(p), 2, TEXT);
-            cv.text(r.x + 8, r.y + r.h - 22, smp ? "sample" : p < DrumKit::BANK ? "origine" : "vide", 1, DIM);
+            cv.text(r.x + 8, r.y + r.h - 22, smp ? "sample" : !dk->empty(p) ? "origine" : "vide", 1, DIM);
         }
     if (tr.type == T_DRUMS) {
         bool on = eng.song.drumBus.params[MasterBus::ON].index() == 1;

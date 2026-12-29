@@ -34,7 +34,8 @@ void App::pickKit() {
     };
     rels.push_back(""); names.push_back("Sons d'origine de la MPC");
     if (slActive) for (const std::string& r : slLive.songs) add(r);   // la setlist en cours d'abord
-    for (const std::string& r : lib::listAll(projectsDir, ".mpcseq")) add(r);
+    for (const std::string& r : songsIn(grpOpen)) add(r);
+    if (!grpOpen.empty()) for (const std::string& r : songsIn("")) add(r);
     askList("Batterie : prendre les sons de…", names, [this, rels](int i) {
         if (i >= 0 && i < (int)rels.size()) openKitPads(rels[i]);
     });
@@ -54,7 +55,7 @@ App::PadSound App::padSound(int pad) const {
     PadSound p;
     p.pad = pad;
     if (auto* dk = dynamic_cast<const DrumKit*>(eng.song.tracks[0].inst.get())) {
-        p.smp = dk->sample(pad);
+        p.smp = dk->sample(pad); p.origin = dk->originOf(pad);
         p.level = dk->levelDb[pad];
         p.sat = dk->soundSat[pad];
         for (int k = 0; k < DrumKit::SOUND_PARAMS; k++) p.param[k] = dk->soundParam[pad][k];
@@ -69,6 +70,7 @@ void App::setPadSound(const PadSound& p) {
         auto* dk = dynamic_cast<DrumKit*>(eng.song.tracks[0].inst.get());
         if (!dk) return;
         dk->setSample(p.pad, p.smp);
+        if (!grpOpen.empty() && !p.smp && dk->originOf(p.pad) != p.origin) dk->setOrigin(p.pad, p.origin);
         dk->levelDb[p.pad] = p.level;
         dk->soundSat[p.pad] = p.sat;
         for (int k = 0; k < DrumKit::SOUND_PARAMS; k++) dk->soundParam[p.pad][k] = p.param[k];
@@ -92,6 +94,7 @@ void App::applyKit(const KitSource& s) {
         dk->allOff();
         for (int p = 0; p < DrumKit::PADS; p++) {
             dk->setSample(p, s.smp[p]);
+            if (!grpOpen.empty() && !s.smp[p] && dk->originOf(p) != from->originOf(p)) dk->setOrigin(p, from->originOf(p));
             dk->levelDb[p] = from->levelDb[p];
             dk->soundSat[p] = from->soundSat[p];
             for (int k = 0; k < DrumKit::SOUND_PARAMS; k++) dk->soundParam[p][k] = from->soundParam[p][k];

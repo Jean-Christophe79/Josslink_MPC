@@ -144,7 +144,7 @@ void App::drawSetlistGrid() {
     cv.fill(0, 52, W, H - 52, 0x161616);   // sous la barre du haut
     int n = (int)slLive.songs.size(), pages = std::max(1, (n + G_PER - 1) / G_PER);
     slGridPage = std::clamp(slGridPage, 0, pages - 1);
-    cv.textFit({14, 62, G_CONCERT.x - 24, 56}, slLive.name + " : touche un morceau", 3, TEXT);
+    cv.textFit({14, 62, G_CONCERT.x - 24, 56}, lib::title(slLive.name) + " : touche un morceau", 3, TEXT);
     auto btn = [&](const Box& r, const std::string& s, bool on) {
         cv.focusable(r);
         cv.fill(r, on ? PANEL2 : PANEL);

@@ -16,7 +16,8 @@ bool exists(const std::string& p) { struct stat st; return stat(p.c_str(), &st) 
 
 void App::scanProjects() {
     jossScan();
-    projectList = lib::listAll(projectsDir, ".mpcseq");
+    projectList = songsIn("");
+    for (const std::string& g : grp::list(groupsDir)) for (const std::string& s : songsIn(g)) projectList.push_back(s);
     scanLib();
 }
 
@@ -38,6 +39,7 @@ void App::setCurrent(const std::string& name) {
 void App::saveNow() {
     if (dsDirty) dsFlush();
     if (projectName.empty()) return;
+    grpSave();
     std::string text;
     {
         std::lock_guard<std::recursive_mutex> lk(eng.mtx);
@@ -50,7 +52,15 @@ void App::saveNow() {
         text = projectText(eng.song);
     }
     lib::mkdirs(lib::folderOf(projectPath(projectName)));
-    if (writeProjectText(text, projectPath(projectName))) lastSavedText = text;
+    std::string g = groupOf(projectName);
+    bool ok;
+    if (g.empty()) ok = writeProjectText(text, projectPath(projectName));
+    else {
+        std::string in;
+        { std::lock_guard<std::recursive_mutex> lk(eng.mtx); in = grp::songText(eng.song, groupsDir + "/" + g); }
+        ok = writeProjectText(in, projectPath(projectName));
+    }
+    if (ok) lastSavedText = text;
     else std::fprintf(stderr, "projet : impossible d'enregistrer %s\n", projectPath(projectName).c_str());
 }
 
@@ -60,6 +70,7 @@ void App::updateProjects() {
     lastAutosave = time;
     // Morceaux et setlists envoyés par AblejossLink pendant que la MPC tourne : visibles tout de suite.
     if (jossScan() && view == V_PROJ) scanProjects();
+    groupReceive();
     jossPull(false);
     syncSetlistLevels();
     saveNow();
@@ -93,11 +104,13 @@ void App::resetSong() {
 
 void App::openProject(const std::string& name) {
     if (!projectName.empty()) saveNow();
+    if (dlg.kind == Dialog::CHOICE) dlg = Dialog();   // question sur un son du morceau qu'on quitte : rien n'a changé
     std::vector<SampleRef> refs;
+    std::string g = groupOf(name);
     resetSong();
     {
         std::lock_guard<std::recursive_mutex> lk(eng.mtx);
-        if (!loadProject(eng.song, projectPath(name), &refs)) {
+        if (!(g.empty() ? loadProject(eng.song, projectPath(name), &refs) : grp::loadSong(eng.song, groupsDir + "/" + g, name.substr(g.size() + 2), &refs))) {
             std::fprintf(stderr, "projet : lecture impossible de %s\n", projectPath(name).c_str());
             for (Track& tr : eng.song.tracks) for (Clip& c : tr.clips) c = Clip();
         }
@@ -123,6 +136,7 @@ void App::openProject(const std::string& name) {
         else if (auto* ps = dynamic_cast<PolySynth*>(in)) ps->sample = s;
     }
     setCurrent(name);
+    grpAttach();
     {
         std::lock_guard<std::recursive_mutex> lk(eng.mtx);
         lastSavedText = projectText(eng.song);
@@ -144,6 +158,7 @@ void App::newProject(const std::string& folder) {
         eng.song.bpm = 120.f;
     }
     setCurrent(uniqueName(lib::join(folder, "Projet")));
+    grpAttach();
     lastSavedText.clear();
     saveNow();
     view = V_SESSION;
@@ -156,6 +171,8 @@ void App::initProjects() {
     clipsDir = dataDir + "/Clips"; mkdir(clipsDir.c_str(), 0755);
     setlistsDir = dataDir + "/Setlists"; mkdir(setlistsDir.c_str(), 0755);
     trashDir = dataDir + "/Corbeille";
+    groupsDir = dataDir + "/Groupes";
+    if (!exists(groupsDir)) grp::create(groupsDir, "Tests");   // la première fois ; supprimé, il ne revient pas
     jossScan();
     std::string name;
     std::ifstream in(dataDir + "/projet-courant.txt");
@@ -171,13 +188,14 @@ void App::initProjects() {
     std::string slName; int idx = 0;
     if (std::getline(sl, slName) && !slName.empty() && (sl >> idx)) {
         lib::Setlist s;
-        if (lib::loadSetlist(s, setlistsDir + "/" + slName + ".setlist") && !s.songs.empty()) {
+        if (loadSet(s, slName) && !s.songs.empty()) {
             slLive = s; slActive = true; slIdx = std::clamp(idx, 0, (int)s.songs.size() - 1); slNext = -1;
             syncSetlistIndex();   // le morceau ouvert n'en fait pas partie : il reste seul, la setlist fermée
             // le morceau ouvert est celui de la setlist : ses pads et niveaux suivent la setlist
             if (slActive) { setlistLayout(); jossPull(true); applySetlistLevels(); }
         }
     }
+    if (!grpOpen.empty()) { libPlace = LIB_GROUP; libGroup = grpOpen; }   // « Ouvrir » montre d'abord le groupe du morceau ouvert
     view = V_SESSION;
 }
 
@@ -276,6 +294,7 @@ void App::undo() {
     redoStack.push_back(from);
     undoStack.pop_back();
     restoreMusic(prev);
+    grpCheck(false);
     std::string what = undoShow(from, prev);
     toast = "Annulé" + (what.empty() ? " (" + std::to_string(undoStack.size()) + ")" : what); toastUntil = time + (what.empty() ? 1.2f : 2.f);
 }
@@ -287,6 +306,7 @@ void App::redo() {
     undoStack.push_back(from);
     redoStack.pop_back();
     restoreMusic(next);
+    grpCheck(false);
     std::string what = undoShow(from, next);
     toast = "Rétabli" + what; toastUntil = time + (what.empty() ? 1.2f : 2.f);
 }

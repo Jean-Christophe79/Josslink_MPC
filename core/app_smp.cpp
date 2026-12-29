@@ -14,7 +14,7 @@
 namespace {
 const uint32_t PANEL = 0x222222, PANEL2 = 0x2C2C2C, LINE = 0x3A3A3A, TEXT = 0xE8E8E8, DIM = 0x8A8A8A, DARK = 0x111111, GOLD = 0xFFD23F, BLUE = 0x9CC4E8;
 const Box B_BACK{10, 62, 150, 44}, B_PADPREV{900, 62, 180, 44}, B_PADNEXT{1090, 62, 180, 44};
-const Box B_FIND{1070, 118, 200, 48};
+const Box B_FIND{1070, 118, 200, 48}, B_TIDY{900, 118, 160, 48};
 const int LX = 300, LY = 176, LW = 970, LH = 52;
 const Box B_FIRST{300, 656, 90, 60}, B_PREV{396, 656, 90, 60}, B_NEXT{640, 656, 90, 60}, B_LAST{736, 656, 90, 60};
 const Box B_PUT{840, 656, 430, 60}, B_ORIGIN{10, 656, 280, 60}, B_UNDO{10, 724, 137, 60}, B_REDO{153, 724, 137, 60};
@@ -227,6 +227,126 @@ void App::smpScan() {
     smpPage = std::clamp(smpPage, 0, pages - 1);
 }
 
+// ---------------------------------------------------------------- ranger « Mes samples »
+
+// Déplace et / ou renomme un de nos samples. Les morceaux le retrouvent (movedSample) ; ce qui est en mémoire suit.
+std::string App::moveSample(const std::string& from, const std::string& folder, const std::string& wanted) {
+    std::string dir = samplesDir + (folder.empty() ? "" : "/" + folder), ext = from.substr(from.rfind('.')), name = lib::cleanName(wanted), to;
+    if (name.empty() || !lib::mkdirs(dir)) return "";
+    for (int i = 1;; i++) {
+        to = dir + "/" + name + (i > 1 ? " " + std::to_string(i) : "") + ext;
+        if (to == from) return from;
+        if (!sampleTaken(to) || (!lib::exists(to) && !lib::exists(originalPath(to)) && movedSample(to) == from)) break;
+    }
+    undoCheck = 0.f; updateUndo();
+    std::string o = originalPath(from), o2 = originalPath(to);
+    bool orig = lib::exists(o);
+    if (orig && (!lib::mkdirs(lib::folderOf(o2)) || !lib::renameFile(o, o2))) return "";
+    if (!moveSampleFile(from, to)) { if (orig) lib::renameFile(o2, o); return ""; }
+    std::string shown = soundTitle(to);
+    {
+        std::lock_guard<std::recursive_mutex> lk(eng.mtx);
+        auto fix = [&](const SamplePtr& s) { if (s && s->path == from) { s->path = to; s->name = shown; } };
+        auto all = [&](const std::vector<SamplePtr>& v) { for (auto& s : v) fix(s); };
+        for (int t = 0; t < NTRACKS; t++) {
+            if (auto* dk = dynamic_cast<DrumKit*>(track(t).inst.get())) for (int p = 0; p < DrumKit::PADS; p++) fix(dk->sample(p));
+            if (auto* ps = dynamic_cast<PolySynth*>(track(t).inst.get())) fix(ps->sample);
+        }
+        for (auto& c : eng.song.audio) { fix(c.s); if (c.path == from) c.path = to; }
+        for (auto& own : eng.song.jossOwn) if (own.second == from) own.second = to;
+        fix(editSample); fix(smpHeard); all(smpUndo); all(smpRedo); all(kitSrc.smp);
+        for (auto& u : undoStack) all(u.smp);
+        for (auto& u : redoStack) all(u.smp);
+        all(undoCur.smp);
+    }
+    if (undoReady && undoProject == projectName) undoCur = undoNow();   // ranger n'est pas une étape d'annulation
+    if (smpSel == from) smpSel = to;
+    return to;
+}
+
+void App::askSampleFolder(std::function<void(const std::string&)> done) {
+    askText("Nouveau dossier de samples", "", [this, done](const std::string& raw) {
+        std::string n = lib::cleanName(raw);
+        if (n.empty()) return;
+        if (lower(n) == "drumsets") { say("Ce nom est réservé aux DrumSets"); return; }
+        if (!lib::mkdirs(samplesDir + "/" + n)) { say("Création impossible"); return; }
+        done(n);
+    });
+}
+
+// Les samples hors dossier vont chacun dans celui de leur instrument (lu dans leur nom).
+void App::tidySamples() {
+    std::vector<std::string> dirs, files;
+    readDir(samplesDir, dirs, files);
+    int done = 0, left = 0;
+    for (const std::string& f : files) {
+        int inst = -1, style = 0;
+        cat::classify(stem(f), inst, style);
+        if (inst < 0 || inst == cat::instrumentCount() - 1 || moveSample(samplesDir + "/" + f, cat::folderFor(inst), stem(f)).empty()) left++;
+        else done++;
+    }
+    saveNow();
+    if (catalog.running()) catalog.rescan();
+    smpPage = 0;
+    smpScan();
+    say(std::to_string(done) + (done > 1 ? " samples rangés" : " sample rangé") + (left ? ", " + std::to_string(left) + (left > 1 ? " laissés (instrument inconnu)" : " laissé (instrument inconnu)") : ""), 3.f);
+}
+
+void App::tidyMenu() {
+    std::vector<std::string> names, dirs, files;
+    std::vector<std::function<void()>> acts;
+    auto add = [&](const std::string& n, std::function<void()> f) { names.push_back(n); acts.push_back(std::move(f)); };
+    auto after = [this](const std::string& to) {
+        if (to.empty()) { say("Déplacement impossible"); return; }
+        saveNow();
+        if (catalog.running()) catalog.rescan();
+        smpScan();
+    };
+    std::string kits = samplesDir + "/DrumSets", sel = smpSel;
+    if (sel.rfind(samplesDir + "/", 0) == 0 && sel.rfind(kits + "/", 0) != 0 && lib::exists(sel)) {
+        std::string name = stem(sel);
+        add("Déplacer « " + name + " »…", [this, sel, name, after]() {
+            std::string here = lib::folderOf(sel) == samplesDir ? "" : lib::title(lib::folderOf(sel));
+            std::vector<std::string> to, items, dirs, files;
+            if (!here.empty()) { to.push_back(""); items.push_back("Hors dossier"); }
+            readDir(samplesDir, dirs, files);
+            for (auto& d : dirs) if (d != here && d != "DrumSets") { to.push_back(d); items.push_back("▸ " + d); }
+            items.push_back("Nouveau dossier…");
+            auto go = [this, sel, name, after](const std::string& d) {
+                std::string p = moveSample(sel, d, name);
+                after(p);
+                if (!p.empty()) say("« " + soundTitle(p) + " » rangé" + (d.empty() ? " hors dossier" : " dans « " + d + " »"));
+            };
+            askList("Déplacer « " + name + " » vers…", items, [this, to, go](int i) {
+                if (i >= 0 && i < (int)to.size()) go(to[i]);
+                else if (i == (int)to.size()) askSampleFolder(go);
+            });
+        });
+        add("Renommer « " + name + " »…", [this, sel, name, after]() {
+            askText("Renommer le sample", name, [this, sel, name, after](const std::string& raw) {
+                std::string n = lib::cleanName(raw), dir = lib::folderOf(sel) == samplesDir ? "" : lib::title(lib::folderOf(sel));
+                if (!n.empty() && n != name) after(moveSample(sel, dir, n));
+            });
+        });
+    }
+    readDir(samplesDir, dirs, files);
+    if (int n = (int)files.size())
+        add("Ranger par instrument (" + std::to_string(n) + " hors dossier)", [this, n]() {
+            askConfirm("Ranger " + std::to_string(n) + (n > 1 ? " samples" : " sample") + " dans des dossiers Kick, Snare… ?\nTes morceaux les retrouvent tout seuls.", "Ranger", [this]() { tidySamples(); });
+        });
+    add("Nouveau dossier…", [this]() { askSampleFolder([this](const std::string& d) { smpDir = samplesDir + "/" + d; smpPage = 0; smpScan(); }); });
+    if (smpDir != samplesDir && smpDir.rfind(kits, 0) != 0) {
+        dirs.clear(); files.clear();
+        readDir(smpDir, dirs, files);
+        if (dirs.empty() && files.empty()) add("Supprimer ce dossier vide", [this, dir = smpDir]() {
+            lib::removeDir(dir + "/.originaux");   // seulement s'ils sont vides
+            if (!lib::removeDir(dir)) { say("Le dossier n'est pas vide"); return; }
+            smpDir = samplesDir; smpPage = 0; smpScan();
+        });
+    }
+    askList("Ranger mes samples", names, [acts](int i) { if (i >= 0 && i < (int)acts.size()) acts[i](); });
+}
+
 // ---------------------------------------------------------------- « Mes DrumSets »
 
 bool App::smpInSets() const { return smpRoot == DRUMSETS; }
@@ -367,14 +487,19 @@ std::string App::importSample(const std::string& path) {
 std::string App::importBytes(const std::string& data, std::string name, const std::string& ext) {
     if (samplesDir.empty()) return "";
     std::string there;
+    int inst = -1, style = 0;
+    cat::classify(name, inst, style);
+    std::string cat = inst >= 0 && inst < cat::instrumentCount() - 1 ? "/" + cat::folderFor(inst) : "";   // rangé tout seul par instrument
     if (name.empty()) name = "Sample";
-    lib::mkdirs(samplesDir);
+    if (!lib::mkdirs(samplesDir + cat)) return "";
     std::string to;
-    for (int i = 1;; i++) {   // même nom : le même fichier est repris, un autre prend « 2 », « 3 »…
-        to = samplesDir + "/" + name + (i > 1 ? " " + std::to_string(i) : "") + ext;
-        if (!lib::exists(to) && !lib::exists(originalPath(to))) break;
-        if (slurpFile(to, there) && there == data) return to;
-    }
+    for (const std::string& dir : {samplesDir, samplesDir + cat})   // même nom : le même fichier est repris, un autre prend « 2 », « 3 »…
+        for (int i = 1;; i++) {
+            to = dir + "/" + name + (i > 1 ? " " + std::to_string(i) : "") + ext;
+            if (!sampleTaken(to)) break;
+            std::string at = lib::exists(to) ? to : movedSample(to);
+            if (slurpFile(at, there) && there == data) return at;
+        }
     std::string tmp = samplesDir + "/.import.tmp";
     FILE* f = std::fopen(tmp.c_str(), "wb");
     if (!f) return "";
@@ -404,7 +529,7 @@ bool App::smpAssign() {
     auto* dk = dynamic_cast<DrumKit*>(track(smpTrack).inst.get());
     if (!dk) return false;
     putSample(smpTrack, smpPad, s);
-    smpInfo = path != smpSel ? "Copié dans « Mes samples » et posé" : "Posé sur le pad";
+    smpInfo = path != smpSel ? "Copié dans « Mes samples" + (lib::folderOf(path) == samplesDir ? std::string() : " ▸ " + lib::title(lib::folderOf(path))) + " » et posé" : "Posé sur le pad";
     smpPlayPad();
     return true;
 }
@@ -456,6 +581,9 @@ void App::touchSamples(int x, int y) {
             });
             return;
         }
+    } else if (smpMine() && smpFind.empty() && B_TIDY.contains(x, y)) {
+        tidyMenu();
+        return;
     } else if (B_FIND.contains(x, y)) {
         if (!smpFind.empty()) { smpFind.clear(); smpPage = 0; smpScan(); return; }
         askText("Chercher un sample dans « " + (smpInSets() && smpDir == smpRoot ? "Mes DrumSets" : lib::title(smpDir)) + " »", "", [this](const std::string& s) {
@@ -538,7 +666,9 @@ void App::drawSamples() {
     for (const SmpPlace& p : smpPlaces) if (p.usb.empty() ? smpUsb.empty() && p.root == smpRoot : p.usb == smpUsb) where = p.name + (where.empty() ? "" : " ▸ " + where);
     if (!smpFind.empty()) where = "« " + smpFind + " » : " + std::to_string(smpRows.size()) + (smpRows.size() >= MAX_FIND ? " premiers samples" : " samples") + " · " + where;
     if (!smpCat) {
-        cv.textFit({LX, 120, 760, 46}, where, 2, DIM);
+        bool tidy = smpMine() && smpFind.empty();
+        cv.textFit({LX, 120, tidy ? 590 : 760, 46}, where, 2, DIM);
+        if (tidy) smpButton(cv, B_TIDY, "Ranger…");
         smpButton(cv, B_FIND, smpFind.empty() ? "Chercher…" : "Fin de recherche", !smpFind.empty());
     }
     for (int r = 0; r < smpRowsN(); r++) {
@@ -577,7 +707,7 @@ void App::drawSamples() {
     smpButton(cv, B_NEXT, "▶", false, smpPage + 1 < pages);
     smpButton(cv, B_LAST, "▶▶", false, smpPage + 1 < pages);
     smpButton(cv, B_PUT, "Mettre sur le pad " + pad, smpHeard != nullptr, smpHeard != nullptr);
-    smpButton(cv, B_ORIGIN, smpPad < DrumKit::BANK && !smpSet ? "Son d'origine" : "Vider le pad", false, smpCurrent() != nullptr);
+    smpButton(cv, B_ORIGIN, !smpSet && smpKit() && smpKit()->originOf(smpPad) >= 0 ? "Son d'origine" : "Vider le pad", false, smpCurrent() != nullptr);
     smpButton(cv, B_UNDO, "Annuler", false, smpSet ? !dsUndo.empty() : !undoStack.empty());
     smpButton(cv, B_REDO, "Rétablir", false, smpSet ? !dsRedo.empty() : !redoStack.empty());
     std::string info = smpSel.empty() ? "Touche un sample pour l'écouter. Un pad tapé sur la MPC devient le pad à changer."

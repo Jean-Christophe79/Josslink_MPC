@@ -156,6 +156,15 @@ bool App::readKit(const std::string& rel, KitSource& out) {
     makeDemoSong(src);
     std::vector<SampleRef> refs;
     if (!rel.empty()) {
+        std::string g = groupOf(rel);
+        if (!g.empty()) {   // sa batterie est celle du groupe
+            grp::Kit k;
+            std::string dir = groupsDir + "/" + g;
+            if (!grp::loadSong(src, dir, rel.substr(g.size() + 2), nullptr) || !grp::loadKit(k, dir)) { say("Morceau illisible"); return false; }
+            out.smp = grp::loadKitSamples(k, dir, &out.missing);
+            if (auto* dk = dynamic_cast<DrumKit*>(src.tracks[0].inst.get())) grp::applyKit(k, out.smp, *dk);
+            return out.kit() != nullptr;
+        }
         if (!loadProject(src, projectPath(rel), &refs)) { say("Morceau illisible"); return false; }
         // Morceau JossLink pas encore ouvert sur la MPC, ou changé depuis : ses sons sont lus dans son fichier.
         std::string text;

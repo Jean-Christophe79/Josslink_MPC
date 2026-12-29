@@ -104,6 +104,11 @@ bool loadProject(Song& song, const std::string& path, std::vector<SampleRef>* sa
     return loadFrom(song, in, samples, false);
 }
 
+bool loadProjectText(Song& song, const std::string& text, std::vector<SampleRef>* samples) {
+    std::istringstream in(text);
+    return loadFrom(song, in, samples, false);
+}
+
 bool restoreProjectText(Song& song, const std::string& text) {
     std::istringstream in(text);
     return loadFrom(song, in, nullptr, true);

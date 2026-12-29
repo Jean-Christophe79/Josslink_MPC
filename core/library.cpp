@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <dirent.h>
 #include <fstream>
+#include <functional>
 #include <sstream>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -47,6 +48,16 @@ std::vector<std::string> listAll(const std::string& root, const std::string& ext
     std::vector<std::string> out;
     walk(root, "", ext, out, 0);
     std::sort(out.begin(), out.end());
+    return out;
+}
+
+std::vector<std::string> folders(const std::string& root) {
+    std::vector<std::string> out;
+    std::function<void(const std::string&, int)> go = [&](const std::string& rel, int depth) {
+        if (depth > 4) return;
+        for (const Entry& e : list(rel.empty() ? root : root + "/" + rel, "/")) if (e.folder) { std::string r = join(rel, e.name); out.push_back(r); go(r, depth + 1); }
+    };
+    go("", 0);
     return out;
 }
 

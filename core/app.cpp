@@ -35,6 +35,7 @@ App::App(Engine& e, std::string dir) : eng(e), cv(W, H), dataDir(std::move(dir))
     for (int& p : sweepPos) p = -1;
     if (!dataDir.empty()) {
         samplesDir = dataDir + "/Samples";
+        loadSampleMoves(samplesDir);
         midiCfgPath = dataDir + "/midi.cfg";
         midi.load(midiCfgPath);
     }
@@ -270,7 +271,7 @@ void App::padBankButton(int bank) {
     selSound[selTrack] = bank * DrumKit::BANK + selSound[selTrack] % DrumKit::BANK;
     const auto* dk = dynamic_cast<const DrumKit*>(tr.inst.get());
     int n = 0;
-    if (dk) for (int i = bank * DrumKit::BANK; i < (bank + 1) * DrumKit::BANK; i++) n += dk->sample(i) || i < DrumKit::BANK;
+    if (dk) for (int i = bank * DrumKit::BANK; i < (bank + 1) * DrumKit::BANK; i++) n += !dk->empty(i);
     say(std::string("Banque ") + char('A' + bank) + (n ? " · " + std::to_string(n) + " son" + (n > 1 ? "s" : "") : " · vide"), 1.2f);
 }
 
@@ -506,6 +507,7 @@ void App::update(float dt) {
     if (pasteMode != P_NONE && view != pasteView) pasteMode = P_NONE;   // collage abandonné en changeant de vue
     updateProjects();
     updateUndo();
+    updateGroup();
     eng.holdChain = recording;   // on n'enregistre pas dans une scène qui s'en va
     if (eng.chainStopped.exchange(false)) say("Fin de l'enchaînement : Stop", 1.5f);
     updateSession();
@@ -548,7 +550,7 @@ uint32_t App::padColor(int pad) const {
     if (tr.isKit()) {
         int s = padPitch(selTrack, pad);
         bool empty = false;
-        if (auto* kit = dynamic_cast<const DrumKit*>(tr.inst.get())) { f = std::max(f, kit->flash[s]); empty = s >= DrumKit::BANK && !kit->sample(s); }
+        if (auto* kit = dynamic_cast<const DrumKit*>(tr.inst.get())) { f = std::max(f, kit->flash[s]); empty = kit->empty(s); }
         if (empty) return mix(scaleColor(c, 0.06f), c, f * 0.5f);   // banques B à D : pad sans son, presque éteint
         return mix(scaleColor(c, 0.35f), mix(c, 0xFFFFFF, 0.25f), f);
     }

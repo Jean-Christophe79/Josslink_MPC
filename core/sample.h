@@ -23,7 +23,11 @@ SamplePtr loadWav(const std::string& path);
 SamplePtr parseWav(const uint8_t* data, size_t size);   // le même, déjà en mémoire
 // FLAC (fichiers préparés pour JossLink), et l'un ou l'autre selon l'extension.
 SamplePtr loadFlac(const std::string& path);
-SamplePtr loadAudioFile(const std::string& path);
+SamplePtr loadAudioFile(const std::string& path);   // un sample déplacé est retrouvé à sa nouvelle place
+// Samples déplacés ou renommés : les morceaux gardent l'ancien chemin, ce carnet (<Samples>/.deplaces) donne le nouveau.
+void loadSampleMoves(const std::string& samplesDir);
+std::string movedSample(const std::string& path);       // sa place actuelle (path s'il n'a pas bougé)
+bool moveSampleFile(const std::string& from, const std::string& to);   // carnet d'abord, puis fichier ; faux : rien n'a changé
 // Nom montré d'un fichier audio : sans dossier ni extension. Les anciens envois d'AblejossLink mettaient le nom du
 // morceau devant (JossLink/Sons/« 03_Utopie - Kick.flac ») : c'est « Kick ».
 std::string soundTitle(const std::string& path);

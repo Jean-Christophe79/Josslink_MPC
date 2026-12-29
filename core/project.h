@@ -32,6 +32,8 @@ bool saveProject(const Song& song, const std::string& path);
 // Les chemins de samples sont rendus pour que l'appelant les charge (son, chemin, piste).
 struct SampleRef { int track, sound; std::string path; };
 bool loadProject(Song& song, const std::string& path, std::vector<SampleRef>* samples = nullptr);
+// Pareil, depuis un texte déjà lu.
+bool loadProjectText(Song& song, const std::string& text, std::vector<SampleRef>* samples = nullptr);
 // Annuler / rétablir : remet la musique d'un texte de projectText (notes, clips, réglages, tempo),
 // sans toucher aux muets, au défilement ni aux samples.
 bool restoreProjectText(Song& song, const std::string& text);

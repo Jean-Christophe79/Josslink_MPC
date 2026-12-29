@@ -7,6 +7,7 @@
 #include "library.h"
 #include "project.h"
 #include "drumset.h"
+#include "group.h"
 #include "engine.h"
 #include "catalog.h"
 #include "midi.h"
@@ -169,9 +170,9 @@ private:
 
     // ---- Fenêtres par-dessus l'écran (app_dialog.cpp) : clavier, confirmation, liste à choisir.
     struct Dialog {
-        enum Kind { NONE, KEYS, CONFIRM, LIST, NUMBER, FOLLOW } kind = NONE;   // NUMBER : pavé numérique
+        enum Kind { NONE, KEYS, CONFIRM, LIST, NUMBER, FOLLOW, CHOICE } kind = NONE;   // NUMBER : pavé numérique
         std::string title, text, yes, no;   // no : texte du bouton qui refuse (« Annuler » par défaut)
-        std::vector<std::string> items;
+        std::vector<std::string> items, subs;   // subs : CHOICE, une explication sous chaque réponse (la dernière refuse)
         int page = 0;
         bool upper = false;
         bool memo = false;                 // KEYS : note de concert (plus longue, avec , + / # ! ?)
@@ -214,7 +215,7 @@ public:
     // Clavier de l'ordinateur (simulateur) : texte tapé dans la fenêtre de saisie ; '\b' efface, '\n' valide.
     void typeChar(uint32_t c);
     // tests : lancer une setlist de Setlists/, passer à un morceau
-    bool testSetlist(const std::string& name, int idx) { lib::Setlist s; if (!lib::loadSetlist(s, setlistsDir + "/" + name + ".setlist")) return false; startSetlist(s, idx); return slActive; }
+    bool testSetlist(const std::string& name, int idx) { lib::Setlist s; if (!loadSet(s, name)) return false; startSetlist(s, idx); return slActive; }
     bool testSong(int idx) { return loadSetlistSong(idx); }
     bool dialogOpen() const { return dlg.kind != Dialog::NONE; }
     bool textEntryOpen() const { return dlg.kind == Dialog::KEYS || dlg.kind == Dialog::NUMBER; }
@@ -450,7 +451,7 @@ private:
     std::vector<std::string> projectList;
     void initProjects();
     void scanProjects();
-    std::string projectPath(const std::string& name) const { return projectsDir + "/" + name + ".mpcseq"; }
+    std::string projectPath(const std::string& rel) const;
     std::string uniqueName(const std::string& base) const;
     void openProject(const std::string& name);
     void newProject(const std::string& folder = "");
@@ -479,7 +480,7 @@ private:
         int missing = 0;
         const DrumKit* kit() const { return song ? dynamic_cast<const DrumKit*>(song->tracks[0].inst.get()) : nullptr; }
     } kitSrc;
-    struct PadSound { int pad = 0; SamplePtr smp; int level = 0; float sat = 0.f; float param[DrumKit::SOUND_PARAMS] = {}; };
+    struct PadSound { int origin = -1; int pad = 0; SamplePtr smp; int level = 0; float sat = 0.f; float param[DrumKit::SOUND_PARAMS] = {}; };
     int kitSel = -1, kitBank = 0;               // son pris à gauche ; KIT_ORIGIN : son d'origine
     std::string kitProj;                        // le morceau qui reçoit les sons
     bool readKit(const std::string& rel, KitSource& out);
@@ -542,6 +543,7 @@ private:
     void updateDrumSet();
     void touchDrumSet(int x, int y);
     void drawDrumSet();
+    const DrumKit* smpKit() const { return dynamic_cast<const DrumKit*>(track(smpTrack).inst.get()); }
     SamplePtr smpCurrent() const;               // le son du pad en cours (morceau ou set)
     std::string smpCurrentName() const;
     void smpPlayPad();
@@ -557,6 +559,12 @@ private:
     std::string smpSetOf(const std::string& path, int* pad = nullptr) const;
     SamplePtr smpSetSound(const std::string& path);
     void smpScanSets(const std::vector<std::string>& words);
+    // Ranger « Mes samples » : un seul niveau de dossiers
+    bool smpMine() const { return !samplesDir.empty() && smpRoot == samplesDir; }
+    std::string moveSample(const std::string& from, const std::string& folder, const std::string& name);   // nouveau chemin, vide si impossible
+    void askSampleFolder(std::function<void(const std::string&)> done);
+    void tidyMenu();
+    void tidySamples();
     std::string importBytes(const std::string& data, std::string name, const std::string& ext);
     std::string importSample(const std::string& path);   // copie dans Samples/ ; vide si impossible
     void updateSamples();
@@ -577,6 +585,41 @@ private:
     void saveSetlistLevels();
     void pickAudio(int bar);     // Arrangement : poser un son sur la piste audio
     void audioClipMenu(int i);      // les sons de la piste audio du morceau (FLAC, WAV)
+
+    // ---- Groupes (app_group.cpp) : une batterie pour tous les morceaux d'un répertoire.
+    std::string groupsDir;
+    static std::string groupOf(const std::string& rel);          // « @Tests/Utopie » → « Tests »
+    std::string setPath(const std::string& key) const;           // sans extension
+    bool loadSet(lib::Setlist& s, const std::string& key) const;
+    bool saveSet(const lib::Setlist& s) const;                   // sous s.name
+    std::vector<std::string> setsIn(const std::string& group) const, allSets() const, songsIn(const std::string& group) const;
+    std::string grpOpen;                    // groupe du morceau ouvert (vide : ancien morceau)
+    grp::Kit grpKit;                        // sa batterie, telle qu'enregistrée
+    std::vector<SamplePtr> grpSmp;
+    std::string grpText;                    // son fichier, tel qu'on l'a lu ou écrit
+    bool grpOk = false;
+    float grpNext = 0.f, grpFree[grp::PADS] = {};   // grpFree : « pour tout le groupe » déjà répondu, jusqu'à cette heure
+    void grpAttach();
+    bool grpReload();
+    void grpSave();
+    bool grpPadChanged(const DrumKit& dk, int p) const;
+    bool grpAccept(int p);
+    void grpRestore(int p);
+    std::vector<int> grpSpare(size_t n, const int others[grp::PADS]) const;
+    bool grpAside(const std::vector<int>& pads, const int others[grp::PADS]);
+    void grpCheck(bool ask);
+    void updateGroup();
+    void groupReceive();
+    bool grpFile(const std::string& path) const { return !grpOpen.empty() && path.rfind(groupsDir + "/" + grpOpen + "/Sons/", 0) == 0; }
+    void askNewGroup();
+    void groupOptions();
+    void openGroupKit();
+    enum LibPlace { LIB_TOP, LIB_GROUP, LIB_OLD, LIB_CLIPS };
+    LibPlace libPlace = LIB_TOP;            // MENU → Ouvrir : la liste des groupes, un groupe, les anciens morceaux, les clips
+    std::string libGroup;
+    int libPads = -1;                       // pads pris dans le groupe affiché (-1 : illisible)
+    void openLib(LibPlace p, const std::string& group = "");
+    std::string libPre() const { return libPlace == LIB_GROUP ? libGroup : ""; }
 
     // ---- Bibliothèque (app_library.cpp) : rubriques Morceaux, Clips, Setlists, avec dossiers.
     std::string clipsDir, setlistsDir, trashDir;
@@ -617,6 +660,13 @@ private:
     void scanLib();
     std::string libRoot(int tab) const;
     void trash(const std::string& path, const std::string& rel);
+    // Dossiers de morceaux. « JossLink » est tenu par AblejossLink : on n'y range rien soi-même.
+    std::string songFolder;                 // dossier affiché
+    bool jossSong(const std::string& rel) const;     // lié à un fichier JossLink : son nom et sa place viennent de là
+    bool moveProject(const std::string& rel, const std::string& to);   // les setlists suivent
+    void askMoveProject(const std::string& rel);
+    void askSongFolder(const std::string& in, std::function<void(const std::string&)> done);
+    void songFolderOptions(const std::string& rel);
     void renameProject(const std::string& rel);
     void deleteProject(const std::string& rel);
     void saveCopy();                        // copie du morceau seul, puis on continue dedans
@@ -733,6 +783,7 @@ private:
     std::vector<SamplePtr> smpUndo, smpRedo;   // ses versions d'avant (et celles qu'on vient d'annuler)
     bool hasOriginal = false;            // une copie de départ est gardée dans Samples/.originaux
     std::string originalPath(const std::string& path) const;
+    bool sampleTaken(const std::string& path) const;
     bool keepOriginal();
     void swapEdit(SamplePtr to, bool write = true);
     void undoEdit(bool redo);

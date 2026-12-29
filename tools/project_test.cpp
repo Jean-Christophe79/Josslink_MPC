@@ -60,7 +60,8 @@ int main(int argc, char** argv) {
         app.saveNow();
         check(slurp(dir + "/Projets/Séquence 1.mpcseq") == ref, "l'original reste intact après la copie");
         app.touchDown(30, 20); app.touchUp(30, 20);
-        app.touchDown(566, 85); app.touchUp(566, 85);          // onglet Morceaux
+        app.touchDown(500, 273); app.touchUp(500, 273);          // Anciens morceaux
+        app.touchDown(744, 85); app.touchUp(744, 85);          // onglet Morceaux
         app.touchDown(1130, 90); app.touchUp(1130, 90);        // + Nouveau morceau
         int any = 0; for (auto& tr : e.song.tracks) for (auto& c : tr.clips) any += c.exists;
         check(app.currentProject() == "Projet 1" && any == 0, "nouveau projet vide « Projet 1 »");

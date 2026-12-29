@@ -21,6 +21,7 @@ Box keyBox(int r, int c) {
     return {KX + c * KW, KY + r * KH, KW - 8, KH - 8};
 }
 const Box K_CANCEL{60, 700, 300, 70};
+Box choiceBox(int i, int n) { return {250, 260 + (3 - n) * 50 + i * 104, 780, 92}; }
 const Box C_YES{340, 470, 280, 80}, C_NO{660, 470, 280, 80};
 const int L_Y = 160, L_H = 66, L_ROWS = 8;
 // Pavé numérique : 3 × 4 touches.
@@ -205,6 +206,11 @@ bool App::touchDialog(int x, int y) {
         else if (C_NO.contains(x, y)) dlg = Dialog();
         return true;
     }
+    if (dlg.kind == Dialog::CHOICE) {
+        for (int i = 0; i < (int)dlg.items.size(); i++)
+            if (choiceBox(i, (int)dlg.items.size()).contains(x, y)) { auto f = dlg.onPick; dlg = Dialog(); if (f) f(i); return true; }
+        return true;
+    }
     // liste
     int pages = std::max(1, ((int)dlg.items.size() + L_ROWS - 1) / L_ROWS);
     if (L_CANCEL.contains(x, y)) { dlg = Dialog(); return true; }
@@ -235,6 +241,21 @@ void App::drawDialog() {
         if (nl != std::string::npos) cv.textCentered({b.x, b.y + 110, b.w, 40}, dlg.text.substr(nl + 1), 2, DIM);
         btn(C_YES, dlg.yes, true);
         btn(C_NO, dlg.no.empty() ? "Annuler" : dlg.no);
+        return;
+    }
+    if (dlg.kind == Dialog::CHOICE) {
+        int n = (int)dlg.items.size();
+        Box b = choiceBox(0, n), z = choiceBox(n - 1, n), p{b.x - 40, b.y - 130, b.w + 80, z.y + z.h + 30 - (b.y - 130)};
+        cv.fill(p, PANEL); cv.frame(p, GOLD, 3);
+        cv.fitted(b.x, p.y + 30, b.w, dlg.title, 4, TEXT);
+        cv.fitted(b.x, p.y + 82, b.w, dlg.text, 2, DIM);
+        for (int i = 0; i < n; i++) {
+            Box r = choiceBox(i, n);
+            cv.focusable(r);
+            cv.fill(r, i == 0 ? GOLD : KEY); cv.frame(r, i == 0 ? GOLD : LINE);
+            cv.text(r.x + 24, r.y + 18, dlg.items[i], 3, i == 0 ? DARK : TEXT);
+            cv.fitted(r.x + 24, r.y + 58, r.w - 48, dlg.subs[i], 2, i == 0 ? DARK : DIM);
+        }
         return;
     }
     cv.fill(D_BOX, PANEL); cv.frame(D_BOX, GOLD, 3);

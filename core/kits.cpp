@@ -245,11 +245,19 @@ float PercVoice::raw(float sr) {
 DrumKit::DrumKit(bool percussion) : perc(percussion) {
     params.push_back({"Saturation", 0.0f, {}});
     for (auto& row : soundParam) for (float& v : row) v = 0.5f;
-    for (int i = 0; i < 16; i++) {
-        voices[i].type = (SoundType)((perc ? S_BONGO_HI : S_KICK) + i);
-        voices[i].rng.s = 0x9E3779B9u * (i + 1);
-    }
+    for (int i = 0; i < PADS; i++) setOrigin(i, i < BANK ? i : -1);
 }
+
+void DrumKit::setOrigin(int pad, int sound) {
+    if (pad < 0 || pad >= PADS) return;
+    origin[pad] = sound >= 0 && sound < BANK ? sound : -1;
+    voices[pad] = PercVoice(); tails[pad] = PercVoice(); tailGain[pad] = 0.f;
+    if (origin[pad] < 0) return;
+    voices[pad].type = (SoundType)((perc ? S_BONGO_HI : S_KICK) + sound);
+    voices[pad].rng.s = 0x9E3779B9u * (sound + 1);
+}
+
+const char* DrumKit::originName(int sound) { return sound >= 0 && sound < BANK ? DRUM_NAMES[sound] : ""; }
 
 // Quatrième (et cinquième) réglage selon le son.
 static int extraKind(SoundType t) {
@@ -264,14 +272,14 @@ static int extraKind(SoundType t) {
 
 int DrumKit::soundParamCount(int i) const {
     if (i < 0 || i >= PADS) return 0;
-    if (samples[i] || i >= BANK) return 3;   // un sample : Accord, Attaque, Longueur
+    if (samples[i] || origin[i] < 0) return 3;   // un sample : Accord, Attaque, Longueur
     return extraKind(voices[i].type) == 0 ? 5 : 4;
 }
 
 const char* DrumKit::soundParamName(int i, int k) const {
     static const char* BASE[3] = {"Accord", "Attaque", "Longueur"};
     if (k < 3) return BASE[k];
-    switch (extraKind(voices[i & (BANK - 1)].type)) {
+    switch (extraKind(voices[origin[i] < 0 ? i & (BANK - 1) : i].type)) {
         case 0: return k == 3 ? "Descente" : "Vitesse";
         case 1: return "Timbre";
         case 2: return "Descente";
@@ -289,8 +297,8 @@ const char* DrumKit::standardName(int pad) {
 const char* DrumKit::soundName(int i) const {
     if (i < 0 || i >= PADS) return "";
     if (samples[i]) return samples[i]->name.c_str();
-    if (i < BANK) return perc ? PERC_NAMES[i] : DRUM_NAMES[i];
-    static char empty[PADS][8];   // pad vide des banques B à D : « B1 » … « D16 »
+    if (origin[i] >= 0) return perc ? PERC_NAMES[origin[i]] : DRUM_NAMES[origin[i]];
+    static char empty[PADS][8];   // pad vide : « B1 » … « D16 »
     std::snprintf(empty[i], sizeof empty[i], "%c%d", 'A' + i / BANK, i % BANK + 1);
     return empty[i];
 }
@@ -328,7 +336,7 @@ void DrumKit::noteOn(int pitch, float vel, bool accent, bool slide) {
         // Longueur : au-dessus de 0,5 le sample joue en entier ; en dessous il s'éteint plus tôt.
         v.t = 0.f; v.fadeIn = sp[1] < 0.5f ? 0.012f * (0.5f - sp[1]) * 2.f : 0.f;
         v.decay = sp[2] < 0.5f ? 0.03f + sp[2] * 2.f : 0.f;
-    } else if (i < BANK) {
+    } else if (origin[i] >= 0) {
         PercVoice& pv = voices[i];
         pv.attack = sp[1];
         int kind = extraKind(pv.type);
@@ -339,11 +347,13 @@ void DrumKit::noteOn(int pitch, float vel, bool accent, bool slide) {
         pv.trigger(vel, tm, dm, sr);
     }
     if (!perc && i == 2) fadeOut(3);   // le charley fermé coupe l'ouvert (en douceur)
+    if (!perc && !isSmp && i != 2 && origin[i] == 2)   // celui d'origine, posé ailleurs, coupe aussi l'ouvert d'origine
+        for (int k = 0; k < PADS; k++) if (origin[k] == 3 && !samples[k]) fadeOut(k);
     flash[i] = 1.f;
 }
 
 void DrumKit::fadeOut(int i, bool samplesToo) {
-    if (i < BANK && voices[i].active) { tails[i] = voices[i]; tailGain[i] = 1.f; voices[i].active = false; }
+    if (voices[i].active) { tails[i] = voices[i]; tailGain[i] = 1.f; voices[i].active = false; }
     if (samplesToo)
         for (auto& v : smp[i]) if (v.active && !v.fading) { v.fading = true; v.fade = 1.f; }
 }
@@ -361,7 +371,7 @@ void DrumKit::renderSample(SmpVoice& v, float own, float* L, float* R, int n) {
     float drive = p(0) * 4.f;
     const Sample& s = *v.s;
     size_t len = s.frames();
-    float g = v.gain * 0.7f;
+    float g = v.gain * SAMPLE_GAIN;
     const float fadeStep = 1.f / (0.006f * sr);
     for (int i = 0; i < n; i++) {
         size_t a = (size_t)v.pos;
@@ -397,11 +407,11 @@ void DrumKit::render(float* out, int n) {
     const float fadeStep = 1.f / (0.006f * sr);   // fondu de 6 ms
     for (int s = 0; s < n; s++) {
         float sum = 0.f;
-        for (int i = 0; i < 16; i++) if (voices[i].active) {
+        for (int i = 0; i < PADS; i++) if (voices[i].active) {
             float x = voices[i].process(sr);
             sum += soundSat[i] > 0.f ? saturate(x * 0.5f, soundSat[i] * 4.f) * 2.f : x;
         }
-        for (int i = 0; i < 16; i++) {
+        for (int i = 0; i < PADS; i++) {
             if (!tails[i].active) continue;
             float x = tails[i].process(sr);
             if (soundSat[i] > 0.f) x = saturate(x * 0.5f, soundSat[i] * 4.f) * 2.f;

@@ -46,7 +46,7 @@ void App::drawConcert() {
     bool blink = std::fmod(time, 0.8f) < 0.5f;
     int n = slActive ? (int)slLive.songs.size() : 0;
     // en-tête : setlist, tempo, lecture
-    std::string head = slActive ? slLive.name : "Choisir une setlist";
+    std::string head = slActive ? lib::title(slLive.name) : "Choisir une setlist";
     cv.focusable(C_SETLIST);
     cv.fill(C_SETLIST, 0x1A1A1A);
     cv.frame(C_SETLIST, 0x3A3A3A);
@@ -194,13 +194,14 @@ void App::concertPush() {
 // Charger une setlist depuis l'écran concert (à l'arrêt : changer de setlist arrête tout).
 void App::concertPickSetlist() {
     if (eng.isPlaying()) { say("Arrête la lecture pour changer de setlist"); return; }
-    std::vector<std::string> names;
-    for (const lib::Entry& e : lib::list(setlistsDir, ".setlist")) if (!e.folder) names.push_back(e.name);
+    std::vector<std::string> names, shown;
+    for (const std::string& g : grp::list(groupsDir)) for (const std::string& s : setsIn(g)) { names.push_back(s); shown.push_back(g + " ▸ " + lib::title(s)); }
+    for (const std::string& s : setsIn("")) { names.push_back(s); shown.push_back(s); }
     if (names.empty()) { say("Aucune setlist"); return; }
-    askList("Charger une setlist", names, [this, names](int i) {
+    askList("Charger une setlist", shown, [this, names](int i) {
         if (i < 0 || i >= (int)names.size()) return;
         lib::Setlist s;
-        if (!lib::loadSetlist(s, setlistsDir + "/" + names[i] + ".setlist")) { say("Setlist illisible"); return; }
+        if (!loadSet(s, names[i])) { say("Setlist illisible"); return; }
         if (s.name.empty()) s.name = names[i];
         startSetlist(s, 0);
         concertScroll = 0; concertCursorUntil = 0.f; concertSeen = -1;

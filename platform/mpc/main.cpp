@@ -30,6 +30,8 @@
 #include <thread>
 #include <unistd.h>
 #include <vector>
+#include <sys/resource.h>
+#include "../../core/export.h"
 #include "../../core/app.h"
 
 namespace {
@@ -526,6 +528,12 @@ int main(int argc, char** argv) {
         else if (a == "--flip-touch") flipTouch = true;
         else if (a == "--show-touch") showTouch = true;
         else if (a == "--timing") timing = true;
+        else if (a == "--exporter" && i + 2 < argc) {   // un morceau pour Ableton : à côté de l'appli, sans la gêner
+            setpriority(PRIO_PROCESS, 0, 19);
+            std::string why = exportSong(dataDir, argv[i + 1], argv[i + 2]);
+            std::printf("%s\n", why.empty() ? "ok" : why.c_str());
+            return why.empty() ? 0 : 1;
+        }
         else if (a == "--demarrage") atBoot = true;
     }
     std::signal(SIGINT, onSignal);

@@ -54,7 +54,7 @@ void App::openSection(int s) {
     if (menuSec != SEC_SONGS) clipTargetT = clipTargetS = -1;
     if (menuSec == SEC_SONGS) { view = V_PROJ; scanProjects(); }
     else if (menuSec == SEC_AUDIO) view = V_OUTS;
-    else { view = V_MENU; if (menuSec == SEC_SET) showLiveSetlist(); if (menuSec == SEC_SYS && !projectsDir.empty()) projectList = lib::listAll(projectsDir, ".mpcseq"); }
+    else { view = V_MENU; if (menuSec == SEC_SET) showLiveSetlist(); if (menuSec == SEC_SYS && !projectsDir.empty()) scanProjects(); }
 }
 
 void App::enterMenu(int s) {

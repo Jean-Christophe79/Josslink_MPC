@@ -1,4 +1,8 @@
 #include "sample.h"
+#include <mutex>
+#include <unistd.h>
+#include <map>
+#include <fstream>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -360,7 +364,64 @@ bool isSongSound(const std::string& path) {
     return isSong(n);
 }
 
-SamplePtr loadAudioFile(const std::string& path) {
+namespace {
+std::mutex movesMtx;
+std::map<std::string, std::string> moves;   // ancien → actuel, relatifs au dossier des samples
+std::string movesDir;
+bool writeMoves(const std::map<std::string, std::string>& m) {
+    std::string to = movesDir + "/.deplaces", tmp = to + ".tmp";
+    FILE* f = std::fopen(tmp.c_str(), "wb");
+    if (!f) return false;
+    bool ok = true;
+    for (auto& [a, b] : m) ok = std::fprintf(f, "%s\t%s\n", a.c_str(), b.c_str()) > 0 && ok;
+    ok = std::fflush(f) == 0 && fsync(fileno(f)) == 0 && ok;
+    ok = std::fclose(f) == 0 && ok;
+    if (!ok || std::rename(tmp.c_str(), to.c_str()) != 0) { std::remove(tmp.c_str()); return false; }
+    return true;
+}
+std::string inMoves(const std::string& path) {   // relatif, vide si ce n'est pas un de nos samples
+    return !movesDir.empty() && path.rfind(movesDir + "/", 0) == 0 ? path.substr(movesDir.size() + 1) : "";
+}
+}  // namespace
+
+void loadSampleMoves(const std::string& dir) {
+    std::lock_guard<std::mutex> lk(movesMtx);
+    movesDir = dir;
+    moves.clear();
+    std::ifstream in(dir + "/.deplaces");
+    std::string line;
+    while (std::getline(in, line)) {
+        size_t t = line.find('\t');
+        if (t != std::string::npos && t > 0 && t + 1 < line.size()) moves[line.substr(0, t)] = line.substr(t + 1);
+    }
+}
+
+std::string movedSample(const std::string& path) {
+    std::lock_guard<std::mutex> lk(movesMtx);
+    auto it = moves.find(inMoves(path));
+    return it == moves.end() ? path : movesDir + "/" + it->second;
+}
+
+bool moveSampleFile(const std::string& from, const std::string& to) {
+    std::lock_guard<std::mutex> lk(movesMtx);
+    std::string a = inMoves(from), b = inMoves(to);
+    if (a.empty() || b.empty() || a == b || access(to.c_str(), F_OK) == 0 || access(from.c_str(), F_OK) != 0) return false;
+    auto back = moves.find(b);
+    if (back != moves.end() && back->second != a) return false;   // un autre sample a porté ce nom : des morceaux le cherchent là
+    auto now = moves;
+    now.erase(b);
+    for (auto& m : now) if (m.second == a) m.second = b;
+    now[a] = b;
+    // Coupure de courant entre les deux : le fichier est encore à l'ancienne place, et c'est elle qu'on essaie d'abord.
+    if (!writeMoves(now)) return false;
+    if (std::rename(from.c_str(), to.c_str()) != 0) { writeMoves(moves); return false; }
+    moves = now;
+    return true;
+}
+
+SamplePtr loadAudioFile(const std::string& asked) {
+    std::string path = asked;
+    if (access(path.c_str(), F_OK) != 0) path = movedSample(asked);
     auto ends = [&](const char* e) {
         size_t n = std::strlen(e);
         if (path.size() < n) return false;

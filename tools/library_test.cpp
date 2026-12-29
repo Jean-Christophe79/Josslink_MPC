@@ -449,6 +449,7 @@ int main(int argc, char** argv) {
         check(lib::loadSetlist(sl2, dir + "/Setlists/Live.setlist") && sl2.songs == sl.songs && sl2.name == "Live", "setlist relue");
         // Ouvrir la setlist : PROJETS → Setlists, « Live »
         app.touchDown(30, 20); app.touchUp(30, 20);
+        app.touchDown(500, 273); app.touchUp(500, 273);          // Anciens morceaux
         app.touchDown(500, 199); app.touchUp(500, 199);
         check(app.currentProject() == "Concert/Un", "setlist lancée : 1er morceau chargé");
         app.button(Btn::VIEW);
@@ -463,19 +464,20 @@ int main(int argc, char** argv) {
         check(slurp(dir + "/setlist-courante.txt").find("Live") == 0, "setlist en cours retenue pour le prochain démarrage");
         // Supprimer un morceau : corbeille + retiré de la setlist
         app.touchDown(30, 20); app.touchUp(30, 20);
-        app.touchDown(566, 85); app.touchUp(566, 85);            // onglet Morceaux : Deux (ouvert), Trois, Un
+        app.touchDown(744, 85); app.touchUp(744, 85);            // onglet Morceaux : le dossier Concert
+        app.touchDown(500, 199); app.touchUp(500, 199);          // dossier Concert : retour, Deux, Un
         int bx = 1190, by = 166 + 2 * 74 + 33;
         app.touchDown(bx, by); app.touchUp(bx, by);              // Options… de Un
-        app.touchDown(400, 251); app.touchUp(400, 251);          // Supprimer…
+        app.touchDown(400, 317); app.touchUp(400, 317);          // Supprimer…
         app.touchDown(480, 510); app.touchUp(480, 510);            // confirmer
         check(!lib::exists(dir + "/Projets/Concert/Un.mpcseq") && lib::exists(dir + "/Corbeille/Projets/Concert/Un.mpcseq"),
               "supprimer : le morceau part dans la Corbeille");
         lib::Setlist sl3; lib::loadSetlist(sl3, dir + "/Setlists/Live.setlist");
         check(sl3.songs == std::vector<std::string>({"Concert/Deux"}), "supprimer : retiré de la setlist");
         // Le morceau ouvert ne peut pas être supprimé
-        by = 166 + 33;
+        by = 166 + 74 + 33;
         app.touchDown(bx, by); app.touchUp(bx, by);
-        app.touchDown(400, 251); app.touchUp(400, 251);
+        app.touchDown(400, 317); app.touchUp(400, 317);
         check(lib::exists(dir + "/Projets/Concert/Deux.mpcseq"), "le morceau ouvert n'est pas supprimé");
         // Renommer « Deux » (ouvert) en « Deux bis » au clavier
         app.touchDown(bx, by); app.touchUp(bx, by);

@@ -16,6 +16,8 @@ struct Entry { std::string name; bool folder; };
 std::vector<Entry> list(const std::string& dir, const std::string& ext);
 // Tous les fichiers de la rubrique (chemins relatifs, dossiers compris), triés.
 std::vector<std::string> listAll(const std::string& root, const std::string& ext);
+// Tous les dossiers de la rubrique (chemins relatifs), triés.
+std::vector<std::string> folders(const std::string& root);
 bool exists(const std::string& path);
 bool mkdirs(const std::string& dir);
 bool removeFile(const std::string& path);

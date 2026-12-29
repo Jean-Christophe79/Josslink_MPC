@@ -410,6 +410,7 @@ std::string fromSong(const Json& original, const Song& song) {
                 if (levelSet[r] != 1000 && (int)std::lround(lv->arr[r].num) != levelSet[r]) lv->arr[r] = Json::number(levelSet[r]);
     }
 
+    const int nSeqs = (int)seqs->arr.size();   // seqs ne vaut plus rien dès qu'une clé est ajoutée à j
     // Piste audio : réécrite seulement si elle a changé sur la MPC (les sons de JossLink/Sons seulement,
     // un sample de la MPC n'existe pas sur le téléphone).
     {
@@ -440,7 +441,7 @@ std::string fromSong(const Json& original, const Song& song) {
         for (const Json& v : arr->arr) if (v.type == Json::NUM) was.push_back((int)v.num);
     if (was != song.arrangement) {
         Json arr = Json::array();
-        for (int s : song.arrangement) if (s >= 0 && s < (int)seqs->arr.size()) arr.arr.push_back(Json::number(s));
+        for (int s : song.arrangement) if (s >= 0 && s < nSeqs) arr.arr.push_back(Json::number(s));
         j.set("arrangement", arr);
     }
     return j.dump();

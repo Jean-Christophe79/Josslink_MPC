@@ -96,6 +96,7 @@ public:
     static constexpr int LEVEL_MIN_DB = -20, LEVEL_MAX_DB = 6;
     static constexpr float VEL_DB_STEP = 0.179f;   // dB par cran de vélocité (comme Ableton)
     int levelDb[PADS] = {0};
+    static constexpr float SAMPLE_GAIN = 0.7f;     // un sample joue un peu plus bas que son fichier
 
     // Réglages de chaque son, sur les potentiomètres : Accord, Attaque, Longueur, puis un ou deux
     // propres au son (Descente et Vitesse pour le kick, Timbre pour la caisse claire, Brillance…).
@@ -109,7 +110,13 @@ public:
     // À appeler sous le verrou du moteur.
     void setSample(int pad, SamplePtr s) { if (pad >= 0 && pad < PADS) samples[pad] = std::move(s); }
     SamplePtr sample(int pad) const { return pad >= 0 && pad < PADS ? samples[pad] : nullptr; }
-    bool bankUsed(int bank) const { for (int i = bank * BANK; i < (bank + 1) * BANK; i++) if (samples[i]) return true; return false; }
+    bool bankUsed(int bank) const { for (int i = bank * BANK; i < (bank + 1) * BANK; i++) if (samples[i] || (i >= BANK && origin[i] >= 0)) return true; return false; }
+    // Son d'origine (synthétisé) de chaque pad : 0 à 15, -1 = aucun. Au départ la banque A a les 16 dans l'ordre ;
+    // dans la batterie d'un groupe (group.h) un son d'origine peut être posé sur n'importe quel pad.
+    void setOrigin(int pad, int sound);
+    int originOf(int pad) const { return pad >= 0 && pad < PADS ? origin[pad] : -1; }
+    bool empty(int pad) const { return !sample(pad) && originOf(pad) < 0; }
+    static const char* originName(int sound);
 private:
 public:
     // Samples polyphoniques : un son relancé laisse sonner les coups d'avant (jusqu'à SMP_POLY à la fois) ;
@@ -119,14 +126,15 @@ private:
     struct SmpVoice { SamplePtr s; double pos = 0.0, rate = 1.0; float gain = 0.f, t = 0.f, fadeIn = 0.f, decay = 0.f, fade = 1.f;
                       bool active = false, fading = false; uint32_t age = 0; };
     bool perc;
-    PercVoice voices[16];
+    PercVoice voices[PADS];
+    int origin[PADS];
     SamplePtr samples[PADS];
     SmpVoice smp[PADS][SMP_SLOTS];
     uint32_t smpAge = 0;
     // Un son synthétisé relancé (ou un charley ouvert coupé) ne s'arrête pas net : l'ancienne voix s'éteint
     // en quelques millisecondes à côté de la nouvelle. Sinon : un clic à chaque coup rapproché.
-    PercVoice tails[16];
-    float tailGain[16] = {0};
+    PercVoice tails[PADS];
+    float tailGain[PADS] = {0};
     void fadeOut(int i, bool samplesToo = true);
     void renderSample(SmpVoice& v, float own, float* L, float* R, int n);
 };
