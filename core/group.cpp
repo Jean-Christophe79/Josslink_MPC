@@ -3,6 +3,7 @@
 #include <cctype>
 #include <cstdio>
 #include <fstream>
+#include <initializer_list>
 #include <sstream>
 #include <sys/stat.h>
 #include "library.h"
@@ -133,24 +134,76 @@ bool loadSong(Song& s, const std::string& dir, const std::string& rel, std::vect
     return slurp(dir + "/Morceaux/" + rel + ".mpcseq", text) && loadProjectText(s, swapPaths(text, HERE, dir + "/"), refs);
 }
 
-int standardPad(const std::string& name) {
-    std::string n;
-    for (char c : name) n += (char)std::tolower((unsigned char)c);
-    auto has = [&](const char* w) { return n.find(w) != std::string::npos; };
-    if (has("hihat") || has("hi-hat") || has("hi hat") || has("charley") || n.rfind("hh", 0) == 0) return has("open") || has("ouvert") ? 3 : 2;
-    if (has("bass line") || has("conga") || has("bongo") || has("timbal")) return -1;
-    if (has("snare") || has("snr") || has("caisse claire")) return has("verb") || has("snare 2") ? 14 : 1;
-    if (has("kick") || has("kik") || has("grosse caisse")) return has("long") || has("808") ? 13 : 0;
-    if (has("rim") || has("sidestick")) return 5;
-    if (has("clap")) return 4;
-    if (has("tom")) return has("hi") || has("aigu") ? 8 : has("low") || has("grave") ? 6 : 7;
-    if (has("crash")) return 9;
-    if (has("ride")) return 10;
-    if (has("cowbell")) return 11;
-    if (has("claves")) return 12;
-    if (has("tamb")) return 15;
-    return -1;
+// Nom sans accents ni signes, en minuscules, entre deux espaces ; les instruments en anglais (DrumSet.english dans AblejossLink).
+static std::string plainName(const std::string& name) {
+    std::string n = " ";
+    for (size_t i = 0; i < name.size(); i++) {
+        unsigned char c = name[i], d = i + 1 < name.size() ? name[i + 1] : 0;
+        if ((c == 0xCC && d >= 0x80) || (c == 0xCD && d >= 0x80 && d < 0xB0)) { i++; continue; }   // accent écrit à part (noms venus du Mac)
+        if (c == 0xC3 && d >= 0x80) {
+            static const char* const L = "aaaaaa ceeeeiiii nooooo  uuuuy  ";   // À à ß, puis à à ÿ
+            c = d == 0xBF ? 'y' : L[(d - 0x80) % 32];
+            i++;
+        }
+        if (std::isalnum(c) && c < 128) n += (char)std::tolower(c);
+        else if (n.back() != ' ') n += ' ';
+    }
+    if (n.back() != ' ') n += ' ';
+    static const char* const W[][2] = {{"grosse caisse", "kick"}, {"caisse claire", "snare"}, {"charleston", "hihat"}, {"charley", "hihat"},
+        {"charly", "hihat"}, {"ouverte", "open"}, {"ouvert", "open"}, {"fermee", "closed"}, {"ferme", "closed"}, {"cloche", "cowbell"},
+        {"tambourin", "tambourine"}, {"cymbale", "cymbal"}, {"grave", "low"}, {"aigue", "high"}, {"aigu", "high"}, {"medium", "mid"}};
+    auto swap = [&n](const std::string& from, const std::string& to) {
+        for (size_t at = 0; (at = n.find(from, at)) != std::string::npos; at += to.size()) n.replace(at, from.size(), to);
+    };
+    for (auto& w : W) swap(std::string(" ") + w[0] + " ", std::string(" ") + w[1] + " ");
+    swap("bassdrum", "kick"); swap("snr", "snare");
+    return n;
 }
+
+// La même règle que PrepGroup.places et AlsImport.family dans AblejossLink : changer les deux ensemble.
+std::vector<int> places(const std::string& name) {
+    const std::string n = plainName(name);
+    auto has = [&n](std::initializer_list<const char*> words) {
+        for (const char* w : words) if (n.find(w) != std::string::npos) return true;
+        return false;
+    };
+    const bool hi = has({" hi", " ht "}), lo = has({" lo", "floor", " lt "}), mid = has({" mid", " mt "});
+    if (has({"bass line", "bassline"})) return {};
+    if (has({" hho ", "hihat open", "hi hat open"})) return {3};
+    if (has({"vibraslap"})) return {22};
+    if (has({"cowbell", " cb "})) return {11, 20};
+    if ((has({"open"}) && has({"hat", "hh"})) || has({" oh ", " ohh "}) || (has({" oh"}) && has({"hat"}))) return {3};
+    if (has({"hat", " hh", " chh ", " ch "})) return {2};
+    if (has({"kick", " bd", "bass drum", " kik"})) return has({"long", "808"}) ? std::vector<int>{13, 0} : std::vector<int>{0, 13};
+    if (has({"clap", " cp "})) return {4};
+    const std::vector<int> ride = has({"bell", " cup ", "cloche"}) ? std::vector<int>{17} : std::vector<int>{10, 23};
+    if (has({" ride"})) return ride;   // « Ride Stick » est une ride, pas un rim shot
+    if (has({"rim", "stick", " rs "})) return {5};
+    if (has({"snare", " sd", " sn "})) return has({"verb"}) ? std::vector<int>{14, 1} : std::vector<int>{1, 14};
+    if (has({"crash", "splash", "china", " cy ", "cymbal"})) return has({"china", "chinese"}) ? std::vector<int>{16} : has({"splash"}) ? std::vector<int>{19} : std::vector<int>{9, 21};
+    if (has({"ride", " bell"})) return ride;
+    if (has({"timbale"})) return has({" lo"}) ? std::vector<int>{30} : hi ? std::vector<int>{29} : std::vector<int>{29, 30};
+    if (has({"tom"}) && !has({" tom", " hitom", " hightom", " lotom", " lowtom", " midtom", " floortom"})) return {};   // « Custom »
+    if (has({"tom", " lt ", " mt ", " ht "}))
+        return lo ? std::vector<int>{6} : hi || has({" tom 1 "}) ? std::vector<int>{8} : mid ? std::vector<int>{7} : has({" tom 3 "}) ? std::vector<int>{6} : std::vector<int>{7, 6, 8};
+    if (has({"conga"})) {
+        if (has({"mute"}) || mid) return {26, 27};
+        if (lo) return {28};
+        return hi || has({"open"}) ? std::vector<int>{27, 26} : std::vector<int>{27, 28, 26};
+    }
+    if (has({"bongo"})) return lo ? std::vector<int>{25} : hi ? std::vector<int>{24} : std::vector<int>{24, 25};
+    if (has({"tamb"})) return {15, 18};
+    if (has({"shak", "maraca", "cabasa"})) return {};
+    if (has({"clave"})) return {12};
+    if (has({"agogo"})) return {31};
+    return {};
+}
+
+int standardPad(const std::string& name) {
+    std::vector<int> p = places(name);
+    return p.empty() ? -1 : p[0];
+}
+
 std::string create(const std::string& groups, const std::string& raw) {
     std::string name = lib::cleanName(raw), dir = groups + "/" + name, tmp = groups + "/.nouveau";
     if (name.empty() || name[0] == '.') return "Il faut un nom";
@@ -207,11 +260,14 @@ std::string addSound(const std::string& dir, const std::string& name, const std:
 }
 
 int padFor(const Kit& k, const bool played[PADS], const std::string& name) {
-    int s = standardPad(name);
-    if (s >= 0 && k.pad[s].file.empty() && !played[s]) return s;
-    // Banques B à D d'abord : les places habituelles de la banque A restent pour les sons à venir.
-    for (int i = DrumKit::BANK; i < PADS; i++) if (!k.pad[i].used() && !played[i]) return i;
-    for (int i = 0; i < DrumKit::BANK; i++) if (k.pad[i].file.empty() && !played[i]) return i;
+    constexpr int B = DrumKit::BANK;
+    auto empty = [&](int i) { return !k.pad[i].used() && !played[i]; };
+    for (int i : places(name)) if (empty(i)) return i;
+    // Banques C et D d'abord : les places de A et B restent pour les instruments à venir.
+    for (int i = 2 * B; i < PADS; i++) if (empty(i)) return i;
+    for (int i = B; i < 2 * B; i++) if (empty(i)) return i;
+    for (int i = 0; i < B; i++) if (empty(i)) return i;
+    for (int i = 0; i < PADS; i++) if (k.pad[i].file.empty() && !played[i]) return i;   // plein : un son d'origine que personne ne joue
     return -1;
 }
 }  // namespace grp

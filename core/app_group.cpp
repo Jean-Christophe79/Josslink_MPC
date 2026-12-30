@@ -182,15 +182,18 @@ void App::grpRestore(int p) {
     for (int j = 0; j < DrumKit::SOUND_PARAMS; j++) dk->soundParam[p][j] = k.par[j];
 }
 
-// Pads libres pour n nouveaux sons ; moins de n : il n'y a plus la place.
-std::vector<int> App::grpSpare(size_t n, const int others[grp::PADS]) const {
+// Un pad libre pour le nouveau son de chacun de ces pads, à sa place classique si possible ; moins : il n'y a plus la place.
+std::vector<int> App::grpSpare(const std::vector<int>& pads, const int others[grp::PADS]) const {
     bool taken[grp::PADS];
     std::vector<int> to;
     auto* dk = dynamic_cast<const DrumKit*>(eng.song.tracks[0].inst.get());
     for (int p = 0; p < grp::PADS; p++) taken[p] = others[p] > 0 || (dk && dk->sample(p));
     for (const Clip& c : eng.song.tracks[0].clips) if (c.exists) for (const Note& n : c.notes) if (n.pitch >= 0 && n.pitch < grp::PADS) taken[n.pitch] = true;
-    while (to.size() < n) {
-        int q = grp::padFor(grpKit, taken, "");
+    for (int p : pads) {
+        std::string name = dk ? dk->soundName(p) : "";
+        if (grp::places(name).empty()) name = grpKit.pad[p].name;        // « Prise 3 » à la place d'une snare : une snare
+        if (grp::places(name).empty()) name = DrumKit::standardName(p);
+        int q = grp::padFor(grpKit, taken, name);
         if (q < 0) break;
         taken[q] = true;
         to.push_back(q);
@@ -201,7 +204,7 @@ std::vector<int> App::grpSpare(size_t n, const int others[grp::PADS]) const {
 // Seulement pour ce morceau : les sons changés vont sur des pads libres, les notes du morceau suivent.
 bool App::grpAside(const std::vector<int>& pads, const int others[grp::PADS]) {
     auto* dk = dynamic_cast<DrumKit*>(eng.song.tracks[0].inst.get());
-    std::vector<int> to = grpSpare(pads.size(), others);
+    std::vector<int> to = grpSpare(pads, others);
     if (!dk || to.size() < pads.size()) return false;
     for (size_t i = 0; i < pads.size(); i++) {
         int p = pads[i], q = to[i];
@@ -257,7 +260,7 @@ void App::grpCheck(bool ask) {
         auto* dk = dynamic_cast<const DrumKit*>(eng.song.tracks[0].inst.get());
         for (int p : busy) { gone = gone || dk->empty(p); most = std::max(most, others[p]); }
     }
-    std::vector<int> spare = grpSpare(busy.size(), others);
+    std::vector<int> spare = grpSpare(busy, others);
     bool one = busy.size() == 1, aside = !gone && spare.size() == busy.size();
     dlg = Dialog(); dlg.kind = Dialog::CHOICE;
     dlg.title = one ? "Changer « " + grpKit.pad[busy[0]].name + " » (" + padName(busy[0]) + ") ?" : "Changer " + std::to_string(busy.size()) + " sons de base ?";

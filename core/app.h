@@ -605,7 +605,7 @@ private:
     bool grpPadChanged(const DrumKit& dk, int p) const;
     bool grpAccept(int p);
     void grpRestore(int p);
-    std::vector<int> grpSpare(size_t n, const int others[grp::PADS]) const;
+    std::vector<int> grpSpare(const std::vector<int>& pads, const int others[grp::PADS]) const;
     bool grpAside(const std::vector<int>& pads, const int others[grp::PADS]);
     void grpCheck(bool ask);
     void updateGroup();

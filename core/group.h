@@ -39,7 +39,10 @@ std::string songText(const Song& s, const std::string& dir);
 bool saveSong(const Song& s, const std::string& dir, const std::string& rel);
 bool loadSong(Song& s, const std::string& dir, const std::string& rel, std::vector<SampleRef>* refs);
 
-int standardPad(const std::string& name);         // sa place habituelle (0 à 15), -1 : pas reconnu
+// Places classiques d'un son d'après son nom, la meilleure d'abord : banque A la batterie, banque B les percussions
+// General MIDI (DrumKit::standardName) ; vide : pas reconnu.
+std::vector<int> places(const std::string& name);
+int standardPad(const std::string& name);         // la première, -1 : pas reconnu
 
 // Répertoire neuf dans <données>/Groupes : batterie de départ = les 16 sons d'origine, aucun morceau ni setlist.
 // Vide si c'est fait, sinon pourquoi. Un répertoire existant n'est jamais touché.
@@ -51,7 +54,7 @@ bool playedPads(const std::string& dir, bool out[PADS]);
 bool usage(const std::string& dir, const std::string& except, int out[PADS]);
 // Range un son dans Sons/ (le même contenu n'y est qu'une fois) ; son nom de fichier, vide si impossible.
 std::string addSound(const std::string& dir, const std::string& name, const std::string& ext, const std::string& bytes);
-// Pad pour un nouveau son : sa place habituelle si elle est libre, sinon le premier libre ; -1 : plein.
+// Pad vide pour un nouveau son : une de ses places classiques, sinon banques C et D, puis B et A ; -1 : plein.
 int padFor(const Kit& k, const bool played[PADS], const std::string& name);
 
 // Set envoyé par AblejossLink (group_in.cpp). Vide si tout est rangé, sinon pourquoi (rien n'est alors changé, sauf
